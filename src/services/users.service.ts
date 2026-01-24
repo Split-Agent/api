@@ -26,7 +26,10 @@ export class UsersService {
    * @param providerId The unique ID from the provider
    * @returns The user object if found, otherwise null
    */
-  async findUserByProviderId(provider: string, providerId: string): Promise<User | null> {
+  async findUserByProviderId(
+    provider: string,
+    providerId: string,
+  ): Promise<User | null> {
     const { data, error } = await supabase
       .from('user_providers')
       .select('user_id, users(*)')
@@ -42,11 +45,11 @@ export class UsersService {
     // The query returns user_id and the joined users table data
     // We want to return the user object directly
     if (data && data.users) {
-        // supabase returns users as an array if it was a one-to-many, but here users is a single object due to the join on user_id?
-        // Actually, depending on the relationship, it might be an object or array. 
-        // Since user_providers.user_id references users.id, it's a many-to-one, so data.users should be a single object.
-        // Typescript might need casting if types aren't generated.
-        return data.users as unknown as User;
+      // supabase returns users as an array if it was a one-to-many, but here users is a single object due to the join on user_id?
+      // Actually, depending on the relationship, it might be an object or array.
+      // Since user_providers.user_id references users.id, it's a many-to-one, so data.users should be a single object.
+      // Typescript might need casting if types aren't generated.
+      return data.users as unknown as User;
     }
 
     return null;
@@ -54,10 +57,10 @@ export class UsersService {
 
   /**
    * Registers a new user and links them to a provider.
-   * If the user already exists (by some other logic, though here we assume a fresh create for the main user), 
+   * If the user already exists (by some other logic, though here we assume a fresh create for the main user),
    * this function currently creates a new user and a new provider link.
-   * 
-   * Transaction-like behavior is approximated since Supabase JS client doesn't support complex transactions easily 
+   *
+   * Transaction-like behavior is approximated since Supabase JS client doesn't support complex transactions easily
    * without RPCs. We create the user first, then the provider.
    */
   async registerUser(userData: CreateUserDTO): Promise<User> {
@@ -98,6 +101,52 @@ export class UsersService {
     }
 
     return newUser as User;
+  }
+
+  /**
+   * Update user's email
+   */
+  async updateEmail(userId: string, email: string): Promise<void> {
+    const { error } = await supabase
+      .from('users')
+      .update({ email, updated_at: new Date().toISOString() })
+      .eq('id', userId);
+
+    if (error) {
+      throw new Error(`Error updating email: ${error.message}`);
+    }
+  }
+
+  /**
+   * Update user's PIX key
+   */
+  async updatePixKey(userId: string, pixKey: string): Promise<void> {
+    const { error } = await supabase
+      .from('users')
+      .update({ pix_key: pixKey, updated_at: new Date().toISOString() })
+      .eq('id', userId);
+
+    if (error) {
+      throw new Error(`Error updating PIX key: ${error.message}`);
+    }
+  }
+
+  /**
+   * Get user with all details including email and pix_key
+   */
+  async getUserWithDetails(userId: string): Promise<User | null> {
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', userId)
+      .single();
+
+    if (error) {
+      if (error.code === 'PGRST116') return null;
+      throw new Error(`Error getting user: ${error.message}`);
+    }
+
+    return data as User;
   }
 }
 
