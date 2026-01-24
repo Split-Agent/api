@@ -113,11 +113,11 @@ class OnboardingService {
     if (pendingUser.awaitingEmail) {
       await sendMessage(
         chatId,
-        `👋 ${mention}, qual é o seu email para cadastro?`,
+        `👋 ${mention}, what is your email address for registration?`,
       );
       console.log(`[OnboardingService] Asked ${pendingUser.name} for email`);
     } else if (pendingUser.awaitingPixKey) {
-      await sendMessage(chatId, `💰 ${mention}, qual é a sua chave PIX?`);
+      await sendMessage(chatId, `💰 ${mention}, what is your PIX key?`);
       console.log(`[OnboardingService] Asked ${pendingUser.name} for PIX key`);
     }
   }
@@ -163,23 +163,24 @@ class OnboardingService {
 
       if (extraction.found && extraction.email) {
         // Ask for confirmation
-        const pendingId = generatePendingId();
         onboardingStore.updatePendingUser(groupId, targetUser.userId, {
           pendingEmail: extraction.email,
         });
 
+        // Use shortened callback data to fit Telegram's 64 byte limit
+        // Format: ec:{userId} (email confirm) or ex:{userId} (email cancel)
         const messageId = await sendMessageWithButtons(
           chatId,
-          `📧 ${targetUser.name}, confirma que seu email é:\n\n*${extraction.email}*`,
+          `📧 ${targetUser.name}, is this your email?\n\n*${extraction.email}*`,
           [
             [
               {
-                text: '✅ Sim',
-                callback_data: `email_confirm:${pendingId}:${targetUser.userId}`,
+                text: '✅ Yes',
+                callback_data: `ec:${targetUser.userId}`,
               },
               {
-                text: '❌ Não',
-                callback_data: `email_cancel:${pendingId}:${targetUser.userId}`,
+                text: '❌ No',
+                callback_data: `ex:${targetUser.userId}`,
               },
             ],
           ],
@@ -197,7 +198,7 @@ class OnboardingService {
         // Could not extract email, ask again
         await sendMessage(
           chatId,
-          `❓ Não consegui identificar um email na sua mensagem, ${targetUser.name}. Por favor, envie seu email.`,
+          `❓ I couldn't find an email in your message, ${targetUser.name}. Please send your email address.`,
         );
         return true;
       }
@@ -208,7 +209,6 @@ class OnboardingService {
 
       if (extraction.found && extraction.pixKey) {
         // Ask for confirmation
-        const pendingId = generatePendingId();
         onboardingStore.updatePendingUser(groupId, targetUser.userId, {
           pendingPixKey: extraction.pixKey,
         });
@@ -216,16 +216,16 @@ class OnboardingService {
         const typeLabel = extraction.type ? ` (${extraction.type})` : '';
         const messageId = await sendMessageWithButtons(
           chatId,
-          `💰 ${targetUser.name}, confirma que sua chave PIX é:\n\n*${extraction.pixKey}*${typeLabel}`,
+          `💰 ${targetUser.name}, is this your PIX key?\n\n*${extraction.pixKey}*${typeLabel}`,
           [
             [
               {
-                text: '✅ Sim',
-                callback_data: `pix_confirm:${pendingId}:${targetUser.userId}`,
+                text: '✅ Yes',
+                callback_data: `pc:${targetUser.userId}`,
               },
               {
-                text: '❌ Não',
-                callback_data: `pix_cancel:${pendingId}:${targetUser.userId}`,
+                text: '❌ No',
+                callback_data: `px:${targetUser.userId}`,
               },
             ],
           ],
@@ -243,7 +243,7 @@ class OnboardingService {
         // Could not extract PIX key, ask again
         await sendMessage(
           chatId,
-          `❓ Não consegui identificar uma chave PIX na sua mensagem, ${targetUser.name}. Por favor, envie sua chave PIX.`,
+          `❓ I couldn't find a PIX key in your message, ${targetUser.name}. Please send your PIX key.`,
         );
         return true;
       }
@@ -253,7 +253,7 @@ class OnboardingService {
   }
 
   /**
-   * Handle email confirmation (user clicked "Sim")
+   * Handle email confirmation (user clicked "Yes")
    */
   async confirmEmail(
     groupId: string,
@@ -275,7 +275,7 @@ class OnboardingService {
       await editMessageText(
         chatId,
         messageId,
-        `✅ Email salvo: ${pendingUser.pendingEmail}`,
+        `✅ Email saved: ${pendingUser.pendingEmail}`,
       );
 
       // Update pending user state
@@ -293,15 +293,12 @@ class OnboardingService {
       await this.checkAndContinue(groupId, chatId, userId);
     } catch (error) {
       console.error('[OnboardingService] Error confirming email:', error);
-      await sendMessage(
-        chatId,
-        `❌ Erro ao salvar email. Por favor, tente novamente.`,
-      );
+      await sendMessage(chatId, `❌ Error saving email. Please try again.`);
     }
   }
 
   /**
-   * Handle email cancellation (user clicked "Não")
+   * Handle email cancellation (user clicked "No")
    */
   async cancelEmail(
     groupId: string,
@@ -321,14 +318,14 @@ class OnboardingService {
     await editMessageText(
       chatId,
       messageId,
-      `❌ Email cancelado. Por favor, envie o email correto.`,
+      `❌ Email cancelled. Please send the correct email.`,
     );
 
     console.log(`[OnboardingService] Email cancelled for ${pendingUser.name}`);
   }
 
   /**
-   * Handle PIX key confirmation (user clicked "Sim")
+   * Handle PIX key confirmation (user clicked "Yes")
    */
   async confirmPixKey(
     groupId: string,
@@ -350,7 +347,7 @@ class OnboardingService {
       await editMessageText(
         chatId,
         messageId,
-        `✅ Chave PIX salva: ${pendingUser.pendingPixKey}`,
+        `✅ PIX key saved: ${pendingUser.pendingPixKey}`,
       );
 
       // Update pending user state
@@ -368,15 +365,12 @@ class OnboardingService {
       await this.checkAndContinue(groupId, chatId, userId);
     } catch (error) {
       console.error('[OnboardingService] Error confirming PIX key:', error);
-      await sendMessage(
-        chatId,
-        `❌ Erro ao salvar chave PIX. Por favor, tente novamente.`,
-      );
+      await sendMessage(chatId, `❌ Error saving PIX key. Please try again.`);
     }
   }
 
   /**
-   * Handle PIX key cancellation (user clicked "Não")
+   * Handle PIX key cancellation (user clicked "No")
    */
   async cancelPixKey(
     groupId: string,
@@ -396,7 +390,7 @@ class OnboardingService {
     await editMessageText(
       chatId,
       messageId,
-      `❌ Chave PIX cancelada. Por favor, envie a chave correta.`,
+      `❌ PIX key cancelled. Please send the correct key.`,
     );
 
     console.log(
@@ -423,7 +417,7 @@ class OnboardingService {
       // User is complete!
       await sendMessage(
         chatId,
-        `🎉 ${pendingUser.name}, seu cadastro está completo! Obrigado.`,
+        `🎉 ${pendingUser.name}, your registration is complete! Thank you.`,
       );
 
       // Remove from pending

@@ -27,17 +27,36 @@ async function handleOnboardingCallback(callbackQuery: {
   const { id, chatId, messageId, data } = callbackQuery;
   const parts = data.split(':');
 
+  console.log(`[Onboarding Callback] Received callback data: ${data}`);
+
   // Check if this is an onboarding callback
-  if (
-    !['email_confirm', 'email_cancel', 'pix_confirm', 'pix_cancel'].includes(
-      parts[0],
-    )
-  ) {
+  // Support both full names (legacy/logging) and short codes (production)
+  const onboardingCodes = {
+    email_confirm: 'ec',
+    ec: 'ec',
+    email_cancel: 'ex',
+    ex: 'ex',
+    pix_confirm: 'pc',
+    pc: 'pc',
+    pix_cancel: 'px',
+    px: 'px',
+  };
+
+  const actionCode = parts[0] as keyof typeof onboardingCodes;
+  if (!onboardingCodes[actionCode]) {
+    console.log(`[Onboarding Callback] Not an onboarding callback, skipping`);
     return false;
   }
 
-  const [action, , userId] = parts;
-  // pendingId is parts[1] but we don't need it for now
+  // Handle both 3-part (old) and 2-part (new short) formats
+  // Old: email_confirm:{pendingId}:{userId}
+  // New: ec:{userId}
+  const dbUserId = parts.length === 3 ? parts[2] : parts[1];
+  const normalizedAction = onboardingCodes[actionCode];
+
+  console.log(
+    `[Onboarding Callback] Action: ${actionCode} -> ${normalizedAction}, DB User ID: ${dbUserId}`,
+  );
 
   // Acknowledge the button press immediately
   await answerCallbackQuery(id);
@@ -45,24 +64,48 @@ async function handleOnboardingCallback(callbackQuery: {
   // Find the group by chatId
   const group = await groupRepository.findByProvider('telegram', chatId);
   if (!group) {
-    console.log(`[Onboarding] No group found for chat ${chatId}`);
+    console.log(`[Onboarding Callback] No group found for chat ${chatId}`);
     return true;
   }
 
   const groupId = group.id;
+  console.log(`[Onboarding Callback] Found group: ${groupId}`);
 
-  switch (action) {
-    case 'email_confirm':
-      await onboardingService.confirmEmail(groupId, chatId, userId, messageId);
+  switch (normalizedAction) {
+    case 'ec':
+      console.log(
+        `[Onboarding Callback] Confirming email for user ${dbUserId}`,
+      );
+      await onboardingService.confirmEmail(
+        groupId,
+        chatId,
+        dbUserId,
+        messageId,
+      );
       break;
-    case 'email_cancel':
-      await onboardingService.cancelEmail(groupId, chatId, userId, messageId);
+    case 'ex':
+      console.log(
+        `[Onboarding Callback] Cancelling email for user ${dbUserId}`,
+      );
+      await onboardingService.cancelEmail(groupId, chatId, dbUserId, messageId);
       break;
-    case 'pix_confirm':
-      await onboardingService.confirmPixKey(groupId, chatId, userId, messageId);
+    case 'pc':
+      console.log(`[Onboarding Callback] Confirming PIX for user ${dbUserId}`);
+      await onboardingService.confirmPixKey(
+        groupId,
+        chatId,
+        dbUserId,
+        messageId,
+      );
       break;
-    case 'pix_cancel':
-      await onboardingService.cancelPixKey(groupId, chatId, userId, messageId);
+    case 'px':
+      console.log(`[Onboarding Callback] Cancelling PIX for user ${dbUserId}`);
+      await onboardingService.cancelPixKey(
+        groupId,
+        chatId,
+        dbUserId,
+        messageId,
+      );
       break;
   }
 
