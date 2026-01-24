@@ -12,27 +12,35 @@
     },
     {
       "key": "groupId",
-      "value": "YOUR_GROUP_ID",
+      "value": "b4aeb423-5117-4503-99bf-243cae6afbb4",
       "type": "string"
     },
     {
       "key": "userId1",
-      "value": "YOUR_USER_ID_1",
-      "type": "string"
+      "value": "d539726f-aafc-4f87-b315-eea52cf64428",
+      "type": "string",
+      "description": "Ana Silva"
     },
     {
       "key": "userId2",
-      "value": "YOUR_USER_ID_2",
-      "type": "string"
+      "value": "846f8ea8-09dc-47a2-813c-4c5a30dac130",
+      "type": "string",
+      "description": "Beto Santos"
+    },
+    {
+      "key": "userId3",
+      "value": "c20e7b49-ba04-415e-b718-4867ab3e927b",
+      "type": "string",
+      "description": "Carlos Lima"
     },
     {
       "key": "expenseId",
-      "value": "YOUR_EXPENSE_ID",
+      "value": "",
       "type": "string"
     },
     {
       "key": "settlementId",
-      "value": "YOUR_SETTLEMENT_ID",
+      "value": "",
       "type": "string"
     }
   ],
@@ -53,7 +61,7 @@
       "name": "Expenses",
       "item": [
         {
-          "name": "Create Expense",
+          "name": "Create Expense (Ana paga)",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/expenses",
@@ -65,7 +73,24 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"group_id\": \"{{groupId}}\",\n  \"paid_by_user_id\": \"{{userId1}}\",\n  \"description\": \"Jantar no restaurante\",\n  \"amount_cents\": 15000\n}"
+              "raw": "{\n  \"group_id\": \"{{groupId}}\",\n  \"paid_by_user_id\": \"{{userId1}}\",\n  \"description\": \"Cinema\",\n  \"amount_cents\": 4500\n}"
+            }
+          }
+        },
+        {
+          "name": "Create Expense (Beto paga)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/expenses",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"group_id\": \"{{groupId}}\",\n  \"paid_by_user_id\": \"{{userId2}}\",\n  \"description\": \"Pipoca\",\n  \"amount_cents\": 3000\n}"
             }
           }
         },
@@ -120,20 +145,17 @@
       "name": "Settlements",
       "item": [
         {
-          "name": "Create Settlement (Manual)",
+          "name": "Calculate Settlements (Auto)",
           "request": {
             "method": "POST",
-            "url": "{{baseUrl}}/settlements",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"group_id\": \"{{groupId}}\",\n  \"from_user_id\": \"{{userId2}}\",\n  \"to_user_id\": \"{{userId1}}\",\n  \"amount_cents\": 5000\n}"
-            }
+            "url": "{{baseUrl}}/settlements/group/{{groupId}}/calculate"
+          }
+        },
+        {
+          "name": "List Settlements by Group",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/settlements/group/{{groupId}}"
           }
         },
         {
@@ -144,7 +166,7 @@
           }
         },
         {
-          "name": "Update Settlement Status",
+          "name": "Mark Settlement as Paid",
           "request": {
             "method": "PUT",
             "url": "{{baseUrl}}/settlements/{{settlementId}}",
@@ -161,17 +183,20 @@
           }
         },
         {
-          "name": "List Settlements by Group",
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}/settlements/group/{{groupId}}"
-          }
-        },
-        {
-          "name": "Calculate Settlements (Auto)",
+          "name": "Create Settlement (Manual)",
           "request": {
             "method": "POST",
-            "url": "{{baseUrl}}/settlements/group/{{groupId}}/calculate"
+            "url": "{{baseUrl}}/settlements",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"group_id\": \"{{groupId}}\",\n  \"from_user_id\": \"{{userId2}}\",\n  \"to_user_id\": \"{{userId1}}\",\n  \"amount_cents\": 5000\n}"
+            }
           }
         }
       ]
@@ -213,10 +238,24 @@
           }
         },
         {
-          "name": "Get User by ID",
+          "name": "Get User (Ana)",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/users/{{userId1}}"
+          }
+        },
+        {
+          "name": "Get User (Beto)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users/{{userId2}}"
+          }
+        },
+        {
+          "name": "Get User (Carlos)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users/{{userId3}}"
           }
         }
       ]
