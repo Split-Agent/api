@@ -466,7 +466,11 @@ class OnboardingService {
   /**
    * Scan group members and add those missing info to onboarding
    */
-  async scanGroupMembers(groupId: string, chatId: string): Promise<void> {
+  async scanGroupMembers(
+    groupId: string,
+    chatId: string,
+    excludeUserId?: string,
+  ): Promise<void> {
     console.log(
       `[OnboardingService] Scanning group ${groupId} for missing info`,
     );
@@ -524,6 +528,9 @@ class OnboardingService {
       for (const member of membersNeedingHelp) {
         // Skip the bot itself if it somehow got registered
         if (member.user.id === botId) continue;
+
+        // Skip explicitly excluded user (the one who just spoke)
+        if (excludeUserId && member.user.id === excludeUserId) continue;
 
         await this.addUserToOnboarding(groupId, chatId, {
           userId: member.user.id,
