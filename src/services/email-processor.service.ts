@@ -36,6 +36,11 @@ class EmailProcessorService {
     console.log(
       `[EmailProcessor] Processing email from ${email.from} to ${recipients.join(', ')}`,
     );
+    console.log('[EmailProcessor] Email keys:', Object.keys(email));
+    console.log(
+      '[EmailProcessor] Raw email object (truncated):',
+      JSON.stringify(email).substring(0, 500),
+    );
 
     // 1. Extract group_id from recipient email
     // Format: <group_id>@brorlandi.xyz
@@ -71,7 +76,46 @@ class EmailProcessorService {
 
     // 3. Process content with Agent
     // We treat the email body as a message
-    // TODO: Handle attachments (PDF parsing, etc) if needed later
+    // If text/html are missing (e.g. truncated webhook), try to fetch via API
+    let emailSubject = email.subject;
+    let emailText = email.text;
+    let emailHtml = email.html;
+
+    console.log(
+      '[EmailProcessor] Webhook HTML:',
+      emailHtml ? emailHtml.substring(0, 200) + '...' : 'N/A',
+      'Length:',
+      emailHtml ? emailHtml.length : 0,
+    );
+
+    // Check if we need to fetch full content (if text OR html is missing)
+    // Often Resend webhooks strip the HTML but might leave some text or vice versa.
+    if ((!emailText || !emailHtml) && (email as any).email_id) {
+      console.log(
+        `[EmailProcessor] Content missing, fetching email ${(email as any).email_id} via API...`,
+      );
+      try {
+        // Use the correct API for inbound emails
+        const fullEmail = await (resend.emails as any).receiving.get(
+          (email as any).email_id,
+        );
+        console.log(
+          '[EmailProcessor] Resend API Response:',
+          JSON.stringify(fullEmail, null, 2),
+        );
+
+        if (fullEmail.data) {
+          emailText = fullEmail.data.text || '';
+          emailHtml = fullEmail.data.html || '';
+          emailSubject = fullEmail.data.subject || emailSubject;
+          console.log('[EmailProcessor] Fetched content via API.');
+        } else {
+          console.warn('[EmailProcessor] API returned no data for email.');
+        }
+      } catch (err) {
+        console.error('[EmailProcessor] Failed to fetch email content:', err);
+      }
+    }
 
     const processedMessage = {
       provider: 'email' as const,
@@ -83,15 +127,15 @@ class EmailProcessorService {
         {
           type: 'text' as const,
           text: `(Email from ${email.from})
-Subject: ${email.subject}
+Subject: ${emailSubject}
 
 --- Plain Text Content ---
-${email.text || '(No plain text provided)'}
+${emailText || '(No plain text provided)'}
 
 ${
-  email.html
+  emailHtml
     ? `--- HTML Content ---
-${email.html}`
+${emailHtml}`
     : ''
 }`,
         },
