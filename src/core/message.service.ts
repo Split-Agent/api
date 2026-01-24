@@ -324,6 +324,25 @@ export class MessageService {
         }
       }
 
+      if (textContent.startsWith('/email')) {
+        console.log(
+          `[MessageService] Processing /email command for group ${groupId}`,
+        );
+        const email = `${groupId}@brorlandi.xyz`;
+        const text = [
+          '📧 *Inbound Email Address*',
+          '',
+          'Forward your expense emails (receipts, invoices) to:',
+          `\`${email}\``,
+        ].join('\n');
+
+        return {
+          provider: message.provider,
+          chatId: message.chat.id,
+          text,
+        };
+      }
+
       if (textContent.startsWith('/pay')) {
         console.log(
           `[MessageService] Processing /pay command for group ${groupId}`,
