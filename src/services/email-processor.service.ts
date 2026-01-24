@@ -203,6 +203,7 @@ ${emailHtml}`
       providerUserId: email.from,
       transaction: agentResponse,
       userId: userId, // Now we have a mapped user ID
+      groupId: group.id, // We must provide the group ID for the expense to be created
       source: 'email',
       emailReplyTo: email.from,
       emailSubject: email.subject,

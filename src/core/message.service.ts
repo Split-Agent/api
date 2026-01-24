@@ -330,7 +330,7 @@ export class MessageService {
         );
         const email = `${groupId}@brorlandi.xyz`;
         const text = [
-          '📧 *Inbound Email Address*',
+          '📧 *Inbound Email Address Powered by Resend*',
           '',
           'Forward your expense emails (receipts, invoices) to:',
           `\`${email}\``,
