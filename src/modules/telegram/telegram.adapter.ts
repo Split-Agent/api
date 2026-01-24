@@ -1,6 +1,34 @@
 import { IncomingMessage, MessageContent } from '../../core/message.types.js'
 import { registerAdapter } from '../../core/adapters.js'
 
+// Callback query types for button presses
+export interface CallbackQuery {
+  id: string
+  chatId: string
+  messageId: number
+  userId: string
+  userName: string
+  username?: string
+  data: string
+}
+
+interface TelegramCallbackQuery {
+  id: string
+  from: {
+    id: number
+    first_name: string
+    last_name?: string
+    username?: string
+  }
+  message?: {
+    message_id: number
+    chat: {
+      id: number
+    }
+  }
+  data?: string
+}
+
 interface TelegramPhotoSize {
   file_id: string
   file_unique_id: string
@@ -62,6 +90,7 @@ interface TelegramUpdate {
     photo?: TelegramPhotoSize[]
     document?: TelegramDocument
   }
+  callback_query?: TelegramCallbackQuery
 }
 
 function parseContent(message: NonNullable<TelegramUpdate['message']>): MessageContent[] {
@@ -158,3 +187,24 @@ function parse(payload: unknown): IncomingMessage | null {
 }
 
 registerAdapter('telegram', parse)
+
+/**
+ * Parse a callback query from a Telegram update
+ */
+export function parseCallbackQuery(payload: unknown): CallbackQuery | null {
+  const update = payload as TelegramUpdate
+  if (!update.callback_query) return null
+
+  const { callback_query } = update
+  if (!callback_query.message || !callback_query.data) return null
+
+  return {
+    id: callback_query.id,
+    chatId: String(callback_query.message.chat.id),
+    messageId: callback_query.message.message_id,
+    userId: String(callback_query.from.id),
+    userName: [callback_query.from.first_name, callback_query.from.last_name].filter(Boolean).join(' '),
+    username: callback_query.from.username,
+    data: callback_query.data
+  }
+}

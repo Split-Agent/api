@@ -49,8 +49,14 @@ export interface ProcessedContent {
   mimeType?: string       // MIME type for images
 }
 
+export interface OutgoingMessageButton {
+  text: string
+  callbackData: string
+}
+
 export interface OutgoingMessage {
   provider: Provider
   chatId: string
   text: string
+  buttons?: OutgoingMessageButton[][]  // 2D array for inline keyboard rows
 }

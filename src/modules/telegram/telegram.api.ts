@@ -12,6 +12,26 @@ interface GetFileResponse {
   result: TelegramFile
 }
 
+interface TelegramMessage {
+  message_id: number
+  chat: { id: number }
+  text?: string
+}
+
+interface SendMessageResponse {
+  ok: boolean
+  result: TelegramMessage
+}
+
+export interface InlineKeyboardButton {
+  text: string
+  callback_data: string
+}
+
+export interface InlineKeyboardMarkup {
+  inline_keyboard: InlineKeyboardButton[][]
+}
+
 function getBotToken(): string {
   const token = process.env.TELEGRAM_BOT_TOKEN
   if (!token) {
@@ -68,14 +88,86 @@ export async function downloadFileAsBase64(fileId: string): Promise<string> {
 
 /**
  * Send a text message to a Telegram chat
+ * Returns the message ID for later editing
  */
-export async function sendMessage(chatId: string, text: string): Promise<void> {
+export async function sendMessage(chatId: string, text: string): Promise<number> {
   const token = getBotToken()
   const url = `${TELEGRAM_API_BASE}/bot${token}/sendMessage`
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: chatId, text })
+  })
+
+  const data = (await response.json()) as SendMessageResponse
+  return data.result?.message_id ?? 0
+}
+
+/**
+ * Send a message with inline keyboard buttons
+ * Returns the message ID for later editing
+ */
+export async function sendMessageWithButtons(
+  chatId: string,
+  text: string,
+  buttons: InlineKeyboardButton[][]
+): Promise<number> {
+  const token = getBotToken()
+  const url = `${TELEGRAM_API_BASE}/bot${token}/sendMessage`
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text,
+      reply_markup: { inline_keyboard: buttons }
+    })
+  })
+
+  const data = (await response.json()) as SendMessageResponse
+  return data.result?.message_id ?? 0
+}
+
+/**
+ * Answer a callback query (acknowledge button press)
+ */
+export async function answerCallbackQuery(
+  callbackQueryId: string,
+  text?: string
+): Promise<void> {
+  const token = getBotToken()
+  const url = `${TELEGRAM_API_BASE}/bot${token}/answerCallbackQuery`
 
   await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: chatId, text })
+    body: JSON.stringify({
+      callback_query_id: callbackQueryId,
+      text
+    })
+  })
+}
+
+/**
+ * Edit a message's text (removes inline keyboard by default)
+ */
+export async function editMessageText(
+  chatId: string,
+  messageId: number,
+  text: string
+): Promise<void> {
+  const token = getBotToken()
+  const url = `${TELEGRAM_API_BASE}/bot${token}/editMessageText`
+
+  await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chatId,
+      message_id: messageId,
+      text
+    })
   })
 }

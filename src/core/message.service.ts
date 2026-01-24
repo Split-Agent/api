@@ -1,12 +1,36 @@
 import { IncomingMessage, OutgoingMessage } from './message.types.js'
 import { processMessage } from './processors/index.js'
 import { agentService } from './agent/agent.service.js'
-import { isErrorResponse } from './agent/schema.types.js'
+import { AgentResponse, isErrorResponse } from './agent/schema.types.js'
 import { userRepository } from '../modules/user/user.repository.js'
 import { groupRepository } from '../modules/group/group.repository.js'
 import { SaveMessageUseCase } from '../modules/message/use-cases/save-message/save-message.use-case.js'
+import { pendingTransactionStore } from './memory/pending-transaction.store.js'
 
 const saveMessage = new SaveMessageUseCase()
+
+/**
+ * Format a parsed transaction for user confirmation
+ */
+function formatTransactionForConfirmation(transaction: AgentResponse): string {
+  const lines = ['📝 *Transaction parsed:*', '']
+  
+  if (transaction.item_description) {
+    lines.push(`• Item: ${transaction.item_description}`)
+  }
+  if (transaction.amount !== null && transaction.currency) {
+    lines.push(`• Amount: ${transaction.amount} ${transaction.currency}`)
+  } else if (transaction.amount !== null) {
+    lines.push(`• Amount: ${transaction.amount}`)
+  }
+  if (transaction.category) {
+    lines.push(`• Category: ${transaction.category}`)
+  }
+  
+  lines.push('', 'Please confirm or cancel this transaction.')
+  
+  return lines.join('\n')
+}
 
 export class MessageService {
   async handle(message: IncomingMessage): Promise<OutgoingMessage | null> {
@@ -75,20 +99,37 @@ export class MessageService {
       const agentResponse = await agentService.process(processedMessage)
 
       // Step 3: Format the response
-      let responseText: string
-
       if (isErrorResponse(agentResponse)) {
         // If the agent needs more information, send the request message
-        responseText = agentResponse.message
-      } else {
-        // Success - return the structured data as formatted JSON
-        responseText = JSON.stringify(agentResponse, null, 2)
+        return {
+          provider: message.provider,
+          chatId: message.chat.id,
+          text: agentResponse.message
+        }
       }
+
+      // Success - store pending transaction and ask for confirmation
+      const pendingId = pendingTransactionStore.add({
+        chatId: message.chat.id,
+        messageId: 0, // Will be set after sending
+        userId,
+        groupId,
+        provider: message.provider,
+        providerUserId: message.user.id,
+        providerGroupId: message.chat.type === 'group' ? message.chat.id : undefined,
+        transaction: agentResponse
+      })
+
+      const confirmationText = formatTransactionForConfirmation(agentResponse)
 
       return {
         provider: message.provider,
         chatId: message.chat.id,
-        text: responseText
+        text: confirmationText,
+        buttons: [[
+          { text: '✅ Confirm', callbackData: `confirm:${pendingId}` },
+          { text: '❌ Cancel', callbackData: `cancel:${pendingId}` }
+        ]]
       }
     } catch (error) {
       console.error('Error processing message:', error)
