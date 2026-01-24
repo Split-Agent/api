@@ -128,7 +128,7 @@ export async function sendMessage(
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: chatId, text }),
+    body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown' }),
   });
 
   const data = (await response.json()) as SendMessageResponse;
@@ -150,6 +150,7 @@ export async function sendMessageWithButtons(
   const body = {
     chat_id: chatId,
     text,
+    parse_mode: 'Markdown',
     reply_markup: { inline_keyboard: buttons },
   };
 
@@ -222,6 +223,7 @@ export async function editMessageText(
       chat_id: chatId,
       message_id: messageId,
       text,
+      parse_mode: 'Markdown',
     }),
   });
 }
@@ -283,28 +285,29 @@ export async function editMessageWithButtons(
   chatId: string,
   messageId: number,
   text: string,
-  buttons: InlineKeyboardButton[][]
+  buttons: InlineKeyboardButton[][],
 ): Promise<void> {
-  const token = getBotToken()
-  const url = `${TELEGRAM_API_BASE}/bot${token}/editMessageText`
+  const token = getBotToken();
+  const url = `${TELEGRAM_API_BASE}/bot${token}/editMessageText`;
 
   const body = {
     chat_id: chatId,
     message_id: messageId,
     text,
-    reply_markup: { inline_keyboard: buttons }
-  }
+    parse_mode: 'Markdown',
+    reply_markup: { inline_keyboard: buttons },
+  };
 
   console.log(
     '[Telegram API] Editing message with buttons:',
     JSON.stringify(body, null, 2),
-  )
+  );
 
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  })
+    body: JSON.stringify(body),
+  });
 
   const data = (await response.json()) as SendMessageResponse & {
     ok: boolean;

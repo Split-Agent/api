@@ -8,6 +8,7 @@ import {
 } from './agent/schema.types.js';
 import { userRepository } from '../modules/user/user.repository.js';
 import { groupRepository } from '../modules/group/group.repository.js';
+import { expenseRepository } from '../modules/expense/expense.repository.js';
 import { SaveMessageUseCase } from '../modules/message/use-cases/save-message/save-message.use-case.js';
 import { pendingTransactionStore } from './memory/pending-transaction.store.js';
 import { onboardingService } from '../services/onboarding.service.js';
@@ -221,6 +222,83 @@ export class MessageService {
     // If they initiated onboarding just now (userNeedsOnboarding=true), we skip this
     // If they were scanned (userNeedsOnboarding=false per logic above), we process this
     if (groupId && userId && textContent && !userNeedsOnboarding) {
+      if (textContent.startsWith('/balance')) {
+        console.log(
+          `[MessageService] Processing /balance command for group ${groupId}`,
+        );
+        try {
+          // Fetch expenses
+          const expenses = await expenseRepository.findByGroup(groupId);
+
+          if (expenses.length === 0) {
+            return {
+              provider: message.provider,
+              chatId: message.chat.id,
+              text: 'No expenses found for this group.',
+            };
+          }
+
+          // Group by Payer (since we don't have category in DB yet)
+          // The user asked for "Category and User", but we only support User for now.
+          const expensesByUser = new Map<
+            string,
+            { name: string; total: number; items: typeof expenses }
+          >();
+
+          for (const expense of expenses) {
+            const payerName = expense.paid_by?.name || 'Unknown';
+            const userId = expense.paid_by_user_id;
+
+            if (!expensesByUser.has(userId)) {
+              expensesByUser.set(userId, {
+                name: payerName,
+                total: 0,
+                items: [],
+              });
+            }
+
+            const userGroup = expensesByUser.get(userId)!;
+            userGroup.total += expense.amount_cents;
+            userGroup.items.push(expense);
+          }
+
+          const lines = ['📊 *Group Expenses Report*', ''];
+
+          for (const [_, group] of expensesByUser) {
+            lines.push(
+              `👤 *${group.name}* (Total: ${(group.total / 100).toFixed(2)})`,
+            );
+            for (const item of group.items) {
+              lines.push(
+                `• ${item.description}: ${(item.amount_cents / 100).toFixed(2)}`,
+              );
+            }
+            lines.push('');
+          }
+
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: lines.join('\n'),
+          };
+        } catch (error) {
+          console.error('Error processing /balance:', error);
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: 'Error retrieving balance.',
+          };
+        }
+      }
+
+      if (textContent.startsWith('/pay')) {
+        return {
+          provider: message.provider,
+          chatId: message.chat.id,
+          text: 'The /pay command is coming soon! Stay tuned.',
+        };
+      }
+
       const handled = await onboardingService.processUserMessage(
         groupId,
         message.chat.id,
