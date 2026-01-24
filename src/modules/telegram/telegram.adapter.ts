@@ -1,5 +1,39 @@
-import { IncomingMessage } from '../../core/message.types.js'
+import { IncomingMessage, MessageContent } from '../../core/message.types.js'
 import { registerAdapter } from '../../core/adapters.js'
+
+interface TelegramPhotoSize {
+  file_id: string
+  file_unique_id: string
+  width: number
+  height: number
+  file_size?: number
+}
+
+interface TelegramVoice {
+  file_id: string
+  file_unique_id: string
+  duration: number
+  mime_type?: string
+  file_size?: number
+}
+
+interface TelegramAudio {
+  file_id: string
+  file_unique_id: string
+  duration: number
+  performer?: string
+  title?: string
+  mime_type?: string
+  file_size?: number
+}
+
+interface TelegramDocument {
+  file_id: string
+  file_unique_id: string
+  file_name?: string
+  mime_type?: string
+  file_size?: number
+}
 
 interface TelegramUpdate {
   update_id: number
@@ -22,14 +56,88 @@ interface TelegramUpdate {
     }
     date: number
     text?: string
+    caption?: string
+    voice?: TelegramVoice
+    audio?: TelegramAudio
+    photo?: TelegramPhotoSize[]
+    document?: TelegramDocument
   }
+}
+
+function parseContent(message: NonNullable<TelegramUpdate['message']>): MessageContent[] {
+  const content: MessageContent[] = []
+
+  // Text message
+  if (message.text) {
+    content.push({
+      type: 'text',
+      text: message.text
+    })
+  }
+
+  // Caption for media messages
+  if (message.caption && !message.text) {
+    content.push({
+      type: 'text',
+      text: message.caption
+    })
+  }
+
+  // Voice message (audio recorded in Telegram)
+  if (message.voice) {
+    content.push({
+      type: 'audio',
+      fileId: message.voice.file_id,
+      mimeType: message.voice.mime_type || 'audio/ogg',
+      duration: message.voice.duration
+    })
+  }
+
+  // Audio file (music, etc.)
+  if (message.audio) {
+    content.push({
+      type: 'audio',
+      fileId: message.audio.file_id,
+      mimeType: message.audio.mime_type || 'audio/mpeg',
+      duration: message.audio.duration
+    })
+  }
+
+  // Photo - get the largest size
+  if (message.photo && message.photo.length > 0) {
+    const largestPhoto = message.photo.reduce((prev, curr) =>
+      (curr.width * curr.height) > (prev.width * prev.height) ? curr : prev
+    )
+    content.push({
+      type: 'image',
+      fileId: largestPhoto.file_id,
+      mimeType: 'image/jpeg' // Telegram photos are always JPEG
+    })
+  }
+
+  // Document (PDF, etc.)
+  if (message.document) {
+    const isImage = message.document.mime_type?.startsWith('image/')
+    content.push({
+      type: isImage ? 'image' : 'document',
+      fileId: message.document.file_id,
+      mimeType: message.document.mime_type,
+      fileName: message.document.file_name
+    })
+  }
+
+  return content
 }
 
 function parse(payload: unknown): IncomingMessage | null {
   const update = payload as TelegramUpdate
-  if (!update.message?.text) return null
+  if (!update.message) return null
 
   const { message } = update
+  const content = parseContent(message)
+
+  // Must have at least some content
+  if (content.length === 0) return null
 
   return {
     provider: 'telegram',
@@ -44,7 +152,7 @@ function parse(payload: unknown): IncomingMessage | null {
       type: message.chat.type === 'private' ? 'private' : 'group',
       title: message.chat.title
     },
-    text: message.text,
+    content,
     raw: update
   }
 }

@@ -7,7 +7,7 @@ export interface CreateMessageDTO {
   user_id?: string
   group_id?: string
   content: string
-  type: 'text' | 'audio' | 'voice'
+  type: 'text' | 'audio' | 'voice' | 'image' | 'document'
 }
 
 export interface Message {
