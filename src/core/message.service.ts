@@ -46,6 +46,7 @@ export class MessageService {
     let groupId: string | undefined;
     let userHasEmail = false;
     let userHasPixKey = false;
+    let userNeedsOnboarding = false;
 
     try {
       const user = await userRepository.findOrCreate({
@@ -68,7 +69,7 @@ export class MessageService {
       if (message.chat.type === 'group') {
         const group = await groupRepository.findOrCreate({
           provider: message.provider,
-          provider_id: message.chat.id,
+          external_id: message.chat.id,
           title: message.chat.title,
         });
         groupId = group.id;
@@ -79,6 +80,7 @@ export class MessageService {
 
         // Start onboarding flow for this user if they need it
         if (!userHasEmail || !userHasPixKey) {
+          userNeedsOnboarding = true;
           await onboardingService.addUserToOnboarding(
             group.id,
             message.chat.id,
@@ -132,6 +134,28 @@ export class MessageService {
         }
         return null; // No response needed, onboarding service already sent messages
       }
+    }
+
+    // If user needs onboarding, don't process with LLM - just save and wait for onboarding
+    if (userNeedsOnboarding && groupId) {
+      console.log(
+        `[${message.provider}] User needs onboarding, skipping LLM processing`,
+      );
+      try {
+        await saveMessage.execute({
+          provider: message.provider,
+          provider_user_id: message.user.id,
+          provider_group_id:
+            message.chat.type === 'group' ? message.chat.id : undefined,
+          user_id: userId,
+          group_id: groupId,
+          content: textContent || '[non-text content]',
+          type: message.content[0]?.type || 'text',
+        });
+      } catch (error) {
+        console.error('Error saving message:', error);
+      }
+      return null; // Onboarding flow will handle the response
     }
 
     try {

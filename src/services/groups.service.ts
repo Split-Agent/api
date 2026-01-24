@@ -16,7 +16,7 @@ export class GroupsService {
   ): Promise<Group> {
     return groupRepository.findOrCreate({
       provider,
-      provider_id: externalId,
+      external_id: externalId,
       title,
     });
   }
