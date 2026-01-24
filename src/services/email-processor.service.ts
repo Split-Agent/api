@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import { groupRepository } from '../modules/group/group.repository.js';
+import { userRepository } from '../modules/user/user.repository.js';
 import { agentService } from '../core/agent/agent.service.js';
 import { pendingTransactionStore } from '../core/memory/pending-transaction.store.js';
 import { sendMessageWithButtons } from '../modules/telegram/telegram.api.js';
@@ -170,14 +171,38 @@ ${emailHtml}`
       return;
     }
 
-    // 5. Store Pending Transaction
+    // 5. Resolve User (Sender)
+    // We need a userId to create the expense.
+    // Try to find user by email, or create a new user for this email sender.
+    let userId: string | undefined;
+    let userName = email.from;
+
+    // Check if we have a user with this email
+    const existingUser = await userRepository.findByEmail(email.from);
+    if (existingUser) {
+      userId = existingUser.id;
+      userName = existingUser.name;
+    } else {
+      // Create a new user (or find by provider if we used that table for emails)
+      // We'll use findOrCreate with provider='email'
+      const newUser = await userRepository.findOrCreate({
+        provider: 'email',
+        provider_id: email.from,
+        name: email.from, // Default name is email address
+        username: undefined,
+      });
+      userId = newUser.id;
+      userName = newUser.name;
+    }
+
+    // 6. Store Pending Transaction
     const pendingId = pendingTransactionStore.add({
       chatId, // Telegram Chat ID for notification
       messageId: 0, // No Telegram message ID associated directly
       provider: 'email',
       providerUserId: email.from,
       transaction: agentResponse,
-      userId: undefined, // We don't have a mapped user ID yet
+      userId: userId, // Now we have a mapped user ID
       source: 'email',
       emailReplyTo: email.from,
       emailSubject: email.subject,
@@ -186,7 +211,8 @@ ${emailHtml}`
     // 6. Notify Telegram Group
     const lines = [
       '📧 *New Email Request*',
-      `From: ${email.from}`,
+      `From Email: ${email.from}`,
+      `Paid by: ${userName}`,
       `Subject: ${email.subject}`,
       '',
     ];
