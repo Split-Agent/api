@@ -124,19 +124,22 @@ async function seed() {
       group_id: group.id,
       paid_by_user_id: ana.id,
       description: 'Jantar no restaurante',
-      amount_cents: 15000 // R$ 150,00
+      amount_cents: 15000, // R$ 150,00
+      category: 'food' as const
     },
     {
       group_id: group.id,
       paid_by_user_id: beto.id,
       description: 'Uber para o hotel',
-      amount_cents: 9000 // R$ 90,00
+      amount_cents: 9000, // R$ 90,00
+      category: 'transport' as const
     },
     {
       group_id: group.id,
       paid_by_user_id: carlos.id,
       description: 'Lanche na padaria',
-      amount_cents: 6000 // R$ 60,00
+      amount_cents: 6000, // R$ 60,00
+      category: 'food' as const
     }
   ]
 
