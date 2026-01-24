@@ -1,7 +1,7 @@
 import { IncomingMessage, OutgoingMessage } from './message.types.js'
 import { processMessage } from './processors/index.js'
 import { agentService } from './agent/agent.service.js'
-import { AgentResponse, isErrorResponse } from './agent/schema.types.js'
+import { AgentResponse, isErrorResponse, isPaymentIntent } from './agent/schema.types.js'
 import { userRepository } from '../modules/user/user.repository.js'
 import { groupRepository } from '../modules/group/group.repository.js'
 import { SaveMessageUseCase } from '../modules/message/use-cases/save-message/save-message.use-case.js'
@@ -10,10 +10,10 @@ import { pendingTransactionStore } from './memory/pending-transaction.store.js'
 const saveMessage = new SaveMessageUseCase()
 
 /**
- * Format a parsed transaction for user confirmation
+ * Format a parsed expense for user confirmation
  */
-function formatTransactionForConfirmation(transaction: AgentResponse): string {
-  const lines = ['📝 *Transaction parsed:*', '']
+function formatExpenseForConfirmation(transaction: AgentResponse): string {
+  const lines = ['📝 *Expense parsed:*', '']
   
   if (transaction.item_description) {
     lines.push(`• Item: ${transaction.item_description}`)
@@ -27,7 +27,46 @@ function formatTransactionForConfirmation(transaction: AgentResponse): string {
     lines.push(`• Category: ${transaction.category}`)
   }
   
-  lines.push('', 'Please confirm or cancel this transaction.')
+  lines.push('', 'Please confirm or cancel this expense.')
+  
+  return lines.join('\n')
+}
+
+/**
+ * Format a parsed payment for user confirmation
+ */
+function formatPaymentForConfirmation(transaction: AgentResponse, recipientName: string): string {
+  const lines = ['💸 *Payment parsed:*', '']
+  
+  lines.push(`• To: ${recipientName}`)
+  if (transaction.amount !== null && transaction.currency) {
+    lines.push(`• Amount: ${transaction.amount} ${transaction.currency}`)
+  } else if (transaction.amount !== null) {
+    lines.push(`• Amount: ${transaction.amount}`)
+  }
+  
+  lines.push('', 'Please confirm or cancel this payment.')
+  
+  return lines.join('\n')
+}
+
+/**
+ * Format message for ambiguous transaction (could be expense or settlement)
+ */
+function formatAmbiguousTransaction(transaction: AgentResponse, recipientName: string): string {
+  const lines = ['🤔 *I found a transaction but I\'m not sure about the type:*', '']
+  
+  lines.push(`• Mentioned: "${recipientName}" (not found in group)`)
+  if (transaction.amount !== null && transaction.currency) {
+    lines.push(`• Amount: ${transaction.amount} ${transaction.currency}`)
+  } else if (transaction.amount !== null) {
+    lines.push(`• Amount: ${transaction.amount}`)
+  }
+  if (transaction.item_description) {
+    lines.push(`• Description: ${transaction.item_description}`)
+  }
+  
+  lines.push('', 'Is this an expense you paid, or a settlement to someone?')
   
   return lines.join('\n')
 }
@@ -55,7 +94,7 @@ export class MessageService {
       if (message.chat.type === 'group') {
         const group = await groupRepository.findOrCreate({
           provider: message.provider,
-          provider_id: message.chat.id,
+          external_id: message.chat.id,
           title: message.chat.title
         })
         groupId = group.id
@@ -108,7 +147,96 @@ export class MessageService {
         }
       }
 
-      // Success - store pending transaction and ask for confirmation
+      // Handle payment intent - requires recipient validation
+      if (isPaymentIntent(agentResponse)) {
+        // Payments require a group context
+        if (!groupId) {
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: 'Payments can only be recorded in group chats. Please send this message in a group.'
+          }
+        }
+
+        // Validate recipient exists in the group
+        const recipientName = agentResponse.recipient_name
+        if (!recipientName) {
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: 'I could not identify who you paid. Please mention the person\'s name or @username.'
+          }
+        }
+
+        const recipient = await groupRepository.findMemberByNameOrUsername(groupId, recipientName)
+        if (!recipient) {
+          // Recipient not found - create an ambiguous transaction
+          // User can choose to save as expense or retry as settlement
+          const pendingId = pendingTransactionStore.add({
+            chatId: message.chat.id,
+            messageId: 0,
+            userId,
+            groupId,
+            provider: message.provider,
+            providerUserId: message.user.id,
+            providerGroupId: message.chat.id,
+            transaction: agentResponse,
+            isAmbiguous: true,
+            originalRecipientName: recipientName
+          })
+
+          const ambiguousText = formatAmbiguousTransaction(agentResponse, recipientName)
+
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: ambiguousText,
+            buttons: [[
+              { text: '🧾 Confirm expense', callbackData: `confirm_expense:${pendingId}` },
+              { text: '🤝 Confirm settlement', callbackData: `confirm_settlement:${pendingId}` },
+            ], [
+              { text: '❌ Cancel', callbackData: `cancel:${pendingId}` }
+            ]]
+          }
+        }
+
+        // Check user is not paying themselves
+        if (recipient.userId === userId) {
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: 'You cannot record a payment to yourself.'
+          }
+        }
+
+        // Store pending payment with recipient info
+        const pendingId = pendingTransactionStore.add({
+          chatId: message.chat.id,
+          messageId: 0,
+          userId,
+          groupId,
+          provider: message.provider,
+          providerUserId: message.user.id,
+          providerGroupId: message.chat.id,
+          transaction: agentResponse,
+          recipientUserId: recipient.userId,
+          recipientName: recipient.userName
+        })
+
+        const confirmationText = formatPaymentForConfirmation(agentResponse, recipient.userName)
+
+        return {
+          provider: message.provider,
+          chatId: message.chat.id,
+          text: confirmationText,
+          buttons: [[
+            { text: '✅ Confirm', callbackData: `confirm:${pendingId}` },
+            { text: '❌ Cancel', callbackData: `cancel:${pendingId}` }
+          ]]
+        }
+      }
+
+      // Handle expense intent (default)
       const pendingId = pendingTransactionStore.add({
         chatId: message.chat.id,
         messageId: 0, // Will be set after sending
@@ -120,7 +248,7 @@ export class MessageService {
         transaction: agentResponse
       })
 
-      const confirmationText = formatTransactionForConfirmation(agentResponse)
+      const confirmationText = formatExpenseForConfirmation(agentResponse)
 
       return {
         provider: message.provider,

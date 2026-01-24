@@ -171,3 +171,27 @@ export async function editMessageText(
     })
   })
 }
+
+/**
+ * Edit a message's text with new inline keyboard buttons
+ */
+export async function editMessageWithButtons(
+  chatId: string,
+  messageId: number,
+  text: string,
+  buttons: InlineKeyboardButton[][]
+): Promise<void> {
+  const token = getBotToken()
+  const url = `${TELEGRAM_API_BASE}/bot${token}/editMessageText`
+
+  await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chatId,
+      message_id: messageId,
+      text,
+      reply_markup: { inline_keyboard: buttons }
+    })
+  })
+}
