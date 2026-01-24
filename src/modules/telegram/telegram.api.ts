@@ -65,3 +65,17 @@ export async function downloadFileAsBase64(fileId: string): Promise<string> {
   const buffer = await downloadFile(fileId)
   return buffer.toString('base64')
 }
+
+/**
+ * Send a text message to a Telegram chat
+ */
+export async function sendMessage(chatId: string, text: string): Promise<void> {
+  const token = getBotToken()
+  const url = `${TELEGRAM_API_BASE}/bot${token}/sendMessage`
+
+  await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: chatId, text })
+  })
+}

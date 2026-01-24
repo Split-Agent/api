@@ -1,4 +1,4 @@
-import { downloadFile } from '../../../../services/telegram.service.js'
+import { downloadFile } from '../../../telegram/telegram.api.js'
 import { transcribeAudio } from '../../../../services/elevenlabs.service.js'
 
 interface Input {

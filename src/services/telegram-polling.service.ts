@@ -1,4 +1,4 @@
-const TELEGRAM_TOKEN = process.env.TELEGRAM_TOKEN
+const TELEGRAM_TOKEN = process.env.TELEGRAM_BOT_TOKEN
 
 interface TelegramUpdate {
   update_id: number
