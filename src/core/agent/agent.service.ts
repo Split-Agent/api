@@ -4,14 +4,15 @@ import { AgentResponse, AgentResponseSchema, createErrorResponse } from './schem
 import { sessionStore } from '../memory/session.store.js'
 import { ProcessedMessage, ProcessedContent } from '../message.types.js'
 
-const SYSTEM_PROMPT = `You are a helpful assistant that extracts structured data from user messages.
+const SYSTEM_PROMPT = `You are a helpful assistant that extracts expense/transaction data from user messages.
 Your task is to analyze the user's input (which may include text, transcribed audio, or image descriptions) and extract relevant information.
 
-Respond based on these rules:
-- If you have enough information to extract the required data, return a success response with error=false and the extracted data
-- If you don't have enough information, return an error response with error=true, a description of what's missing, and a friendly message asking the user for the missing information
-
-Your response will be automatically validated against the schema, so ensure all required fields are present.`
+Response rules:
+- Set error=false when you can extract the expense data, and fill in the fields (item_description, amount, currency, category)
+- Set error=true when information is missing, and use the message field to ask the user for what's needed
+- The message field should always contain a user-friendly response
+- For amounts, extract the numeric value (e.g., "20 dollars" → amount: 20, currency: "USD")
+- Set fields to null when the information is not available or when error=true`
 
 /**
  * Build message content for the LLM from processed content
@@ -56,8 +57,15 @@ function buildTextSummary(content: ProcessedContent[]): string {
 }
 
 class AgentService {
-  // Create structured LLM that guarantees schema compliance
-  private structuredLLM = createStructuredLLM(AgentResponseSchema)
+  // Lazy-initialized structured LLM (created on first use to ensure env vars are loaded)
+  private _structuredLLM: ReturnType<typeof createStructuredLLM<typeof AgentResponseSchema>> | null = null
+
+  private get structuredLLM() {
+    if (!this._structuredLLM) {
+      this._structuredLLM = createStructuredLLM(AgentResponseSchema)
+    }
+    return this._structuredLLM
+  }
 
   /**
    * Process a message and return a structured response
@@ -69,9 +77,11 @@ class AgentService {
     try {
       // Get conversation history
       const history = sessionStore.getHistory(chatId)
+      console.log('History:', history)
 
       // Build the message content
       const messageContent = buildMessageContent(message.content)
+      console.log('Message content:', messageContent)
 
       if (messageContent.length === 0) {
         return createErrorResponse(
@@ -93,7 +103,9 @@ class AgentService {
       ]
 
       // Call the structured LLM - response is automatically validated against schema
+      console.log('Invoking structured LLM...')
       const rawResponse = await this.structuredLLM.invoke(messages)
+      console.log('Raw response:', rawResponse)
       
       // Parse through Zod to ensure type safety (withStructuredOutput already validates,
       // but this gives us the proper TypeScript type)

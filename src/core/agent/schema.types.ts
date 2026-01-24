@@ -1,56 +1,44 @@
 import { z } from 'zod'
 
 /**
- * Error response schema - returned when there's not enough data to fill the success schema
+ * Flat agent response schema - compatible with Anthropic structured outputs
+ * Anthropic doesn't support anyOf/$defs/additionalProperties, so we use a flat structure
  */
-export const ErrorResponseSchema = z.object({
-  error: z.literal(true),
-  description: z.string().describe('A description of what data is missing or why the request failed'),
-  message_to_request_missing_context: z.string().describe('A user-friendly message asking for the missing information')
+export const AgentResponseSchema = z.object({
+  error: z.boolean().describe('Whether the request failed or requires more information'),
+  message: z.string().describe('When error=true: a user-friendly message asking for missing information. When error=false: a confirmation or summary message.'),
+  
+  // Extracted data fields - null when error=true
+  // TODO: Replace these with your actual data fields
+  item_description: z.string().nullable().describe('Description of the item or expense'),
+  amount: z.number().nullable().describe('The monetary amount'),
+  currency: z.string().nullable().describe('The currency code (e.g., USD, EUR)'),
+  category: z.string().nullable().describe('Category of the expense'),
 })
-
-export type ErrorResponse = z.infer<typeof ErrorResponseSchema>
-
-/**
- * Placeholder success response schema
- * TODO: Replace this with your actual data schema
- */
-export const SuccessResponseSchema = z.object({
-  error: z.literal(false).optional(),
-  // Add your custom fields here
-  // Example:
-  // name: z.string(),
-  // amount: z.number(),
-  // date: z.string(),
-  data: z.record(z.string(), z.unknown()).describe('Extracted data from the message')
-})
-
-export type SuccessResponse = z.infer<typeof SuccessResponseSchema>
-
-/**
- * Combined agent response schema
- */
-export const AgentResponseSchema = z.union([
-  ErrorResponseSchema,
-  SuccessResponseSchema
-])
 
 export type AgentResponse = z.infer<typeof AgentResponseSchema>
+
+// Convenience types for type narrowing
+export type ErrorResponse = AgentResponse & { error: true }
+export type SuccessResponse = AgentResponse & { error: false }
 
 /**
  * Helper to check if response is an error
  */
 export function isErrorResponse(response: AgentResponse): response is ErrorResponse {
-  return 'error' in response && response.error === true
+  return response.error === true
 }
 
 /**
  * Helper to create an error response
  */
-export function createErrorResponse(description: string, requestMessage: string): ErrorResponse {
+export function createErrorResponse(description: string, requestMessage: string): AgentResponse {
   return {
     error: true,
-    description,
-    message_to_request_missing_context: requestMessage
+    message: requestMessage,
+    item_description: null,
+    amount: null,
+    currency: null,
+    category: null,
   }
 }
