@@ -15,13 +15,14 @@ export function createLLM(options?: {
   }
 
   return new ChatOpenAI({
-    modelName: options?.modelName || 'anthropic/claude-sonnet-4',
+    model: options?.modelName || 'anthropic/claude-sonnet-4.5',
     temperature: options?.temperature ?? 0.7,
     maxTokens: options?.maxTokens,
-    openAIApiKey: apiKey,
+    apiKey: apiKey,
+    timeout: 6000, // 6 second timeout
     configuration: {
-      baseURL: 'https://openrouter.ai/api/v1'
-    }
+      baseURL: 'https://openrouter.ai/api/v1',
+    },
   })
 }
 
@@ -30,24 +31,31 @@ export function createLLM(options?: {
  */
 export function createVisionLLM(): ChatOpenAI {
   return createLLM({
-    modelName: 'anthropic/claude-sonnet-4', // Vision-capable model
+    modelName: 'anthropic/claude-sonnet-4.5', // Vision-capable model with structured output support
     temperature: 0.3 // Lower temperature for more consistent structured output
   })
 }
 
 /**
  * Create a structured output LLM that guarantees schema compliance
- * Uses native structured output when supported by the provider
+ * Uses jsonSchema method which maps to OpenRouter's response_format: { type: "json_schema" }
  */
 export function createStructuredLLM<T extends z.ZodType>(schema: T) {
   const llm = createVisionLLM()
   return llm.withStructuredOutput(schema, {
     name: 'agent_response',
-    strict: true // Enforce strict schema compliance
+    method: 'jsonSchema', // Use JSON schema mode - supported by OpenRouter for claude-sonnet-4.5
+    strict: true,
   })
 }
 
 /**
- * Default LLM instance
+ * Get the default LLM instance (lazy-initialized to ensure env vars are loaded)
  */
-export const defaultLLM = createLLM()
+let _defaultLLM: ChatOpenAI | null = null
+export function getDefaultLLM(): ChatOpenAI {
+  if (!_defaultLLM) {
+    _defaultLLM = createLLM()
+  }
+  return _defaultLLM
+}

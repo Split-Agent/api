@@ -79,7 +79,7 @@ export class MessageService {
 
       if (isErrorResponse(agentResponse)) {
         // If the agent needs more information, send the request message
-        responseText = agentResponse.message_to_request_missing_context
+        responseText = agentResponse.message
       } else {
         // Success - return the structured data as formatted JSON
         responseText = JSON.stringify(agentResponse, null, 2)
