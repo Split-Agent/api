@@ -23,6 +23,34 @@ interface SendMessageResponse {
   result: TelegramMessage;
 }
 
+interface TelegramUser {
+  id: number;
+  is_bot: boolean;
+  first_name: string;
+  last_name?: string;
+  username?: string;
+}
+
+interface ChatMember {
+  user: TelegramUser;
+  status: string;
+}
+
+interface GetMeResponse {
+  ok: boolean;
+  result: TelegramUser;
+}
+
+interface GetChatAdministratorsResponse {
+  ok: boolean;
+  result: ChatMember[];
+}
+
+interface GetChatMemberCountResponse {
+  ok: boolean;
+  result: number;
+}
+
 export interface InlineKeyboardButton {
   text: string;
   callback_data: string;
@@ -196,4 +224,54 @@ export async function editMessageText(
       text,
     }),
   });
+}
+
+/**
+ * Get bot information
+ */
+export async function getMe(): Promise<TelegramUser> {
+  const token = getBotToken();
+  const url = `${TELEGRAM_API_BASE}/bot${token}/getMe`;
+
+  const response = await fetch(url);
+  const data = (await response.json()) as GetMeResponse;
+  return data.result;
+}
+
+/**
+ * Get administrators of a chat
+ */
+export async function getChatAdministrators(
+  chatId: string,
+): Promise<ChatMember[]> {
+  const token = getBotToken();
+  const url = `${TELEGRAM_API_BASE}/bot${token}/getChatAdministrators?chat_id=${chatId}`;
+
+  const response = await fetch(url);
+  const data = (await response.json()) as GetChatAdministratorsResponse;
+
+  if (!data.ok) {
+    console.error('[Telegram API] Failed to get chat administrators:', data);
+    return [];
+  }
+
+  return data.result;
+}
+
+/**
+ * Get the number of members in a chat
+ */
+export async function getChatMemberCount(chatId: string): Promise<number> {
+  const token = getBotToken();
+  const url = `${TELEGRAM_API_BASE}/bot${token}/getChatMemberCount?chat_id=${chatId}`;
+
+  const response = await fetch(url);
+  const data = (await response.json()) as GetChatMemberCountResponse;
+
+  if (!data.ok) {
+    console.error('[Telegram API] Failed to get chat member count:', data);
+    return 0;
+  }
+
+  return data.result;
 }

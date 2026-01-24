@@ -78,9 +78,22 @@ export class MessageService {
         // Add user as member of the group
         await groupRepository.addMember(group.id, user.id);
 
+        if (groupId) {
+          // Always scan for other members who might be missing info
+          // This ensures that even if I am onboarded, we check if others need to be.
+          await onboardingService.scanGroupMembers(groupId, message.chat.id);
+        }
+
         // Start onboarding flow for this user if they need it
         if (!userHasEmail || !userHasPixKey) {
+          // Check if user is already being onboarded (e.g. from a group scan)
+          const alreadyInOnboarding = onboardingService.isUserInOnboarding(
+            group.id,
+            user.id,
+          );
+
           userNeedsOnboarding = true;
+
           await onboardingService.addUserToOnboarding(
             group.id,
             message.chat.id,
@@ -93,10 +106,50 @@ export class MessageService {
               hasPixKey: userHasPixKey,
             },
           );
+
+          // If they were ALREADY in onboarding, then this message is likely a reply to a question
+          // So we should NOT mark them as "needing onboarding" for the purpose of skipping processing below
+          if (alreadyInOnboarding) {
+            console.log(
+              `[${message.provider}] User ${user.name} is already in onboarding, processing message as potential reply`,
+            );
+            userNeedsOnboarding = false;
+          }
         }
       }
     } catch (error) {
       console.error('Error creating user/group:', error);
+    }
+
+    // Handle Telegram-specific join/leave events for member discovery
+    if (message.provider === 'telegram' && groupId) {
+      const raw = message.raw as any;
+      const telegramMessage = raw.message;
+
+      if (telegramMessage?.new_chat_members) {
+        console.log(
+          `[Telegram] Processing ${telegramMessage.new_chat_members.length} new members`,
+        );
+        for (const tgUser of telegramMessage.new_chat_members) {
+          if (tgUser.is_bot) continue;
+          try {
+            const newUser = await userRepository.findOrCreate({
+              provider: 'telegram',
+              provider_id: String(tgUser.id),
+              name: [tgUser.first_name, tgUser.last_name]
+                .filter(Boolean)
+                .join(' '),
+              username: tgUser.username,
+            });
+            await groupRepository.addMember(groupId, newUser.id);
+            console.log(`[Telegram] Registered new member: ${newUser.name}`);
+          } catch (error) {
+            console.error('[Telegram] Error registering new member:', error);
+          }
+        }
+        // Trigger scan to onboard new members
+        await onboardingService.scanGroupMembers(groupId, message.chat.id);
+      }
     }
 
     // Get text content for onboarding processing
@@ -107,7 +160,9 @@ export class MessageService {
       .join(' ');
 
     // If in a group and user is in onboarding, try to process their message
-    if (groupId && userId && textContent) {
+    // If they initiated onboarding just now (userNeedsOnboarding=true), we skip this
+    // If they were scanned (userNeedsOnboarding=false per logic above), we process this
+    if (groupId && userId && textContent && !userNeedsOnboarding) {
       const handled = await onboardingService.processUserMessage(
         groupId,
         message.chat.id,
@@ -136,7 +191,8 @@ export class MessageService {
       }
     }
 
-    // If user needs onboarding, don't process with LLM - just save and wait for onboarding
+    // If user needs onboarding (and we just added them), don't process with LLM
+    // skipping processUserMessage above ensures we don't try to parse 'hi' as email/pix
     if (userNeedsOnboarding && groupId) {
       console.log(
         `[${message.provider}] User needs onboarding, skipping LLM processing`,

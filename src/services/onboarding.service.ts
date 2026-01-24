@@ -9,7 +9,11 @@ import {
   sendMessage,
   sendMessageWithButtons,
   editMessageText,
+  getMe,
+  getChatAdministrators,
+  getChatMemberCount,
 } from '../modules/telegram/telegram.api.js';
+import { userRepository } from '../modules/user/user.repository.js';
 
 export interface OnboardingUser {
   userId: string;
@@ -28,6 +32,15 @@ function generatePendingId(): string {
 }
 
 class OnboardingService {
+  private botId: string | null = null;
+
+  private async getBotId(): Promise<string> {
+    if (this.botId) return this.botId;
+    const me = await getMe();
+    this.botId = `${me.id}`;
+    return this.botId;
+  }
+
   /**
    * Initialize onboarding for a group
    * @param groupId Internal group ID
@@ -48,6 +61,13 @@ class OnboardingService {
   }
 
   /**
+   * Check if a user is currently in the onboarding queue
+   */
+  isUserInOnboarding(groupId: string, userId: string): boolean {
+    return !!onboardingStore.getPendingUser(groupId, userId);
+  }
+
+  /**
    * Add a user to the onboarding process
    * Checks if they need email or pix_key and starts the flow
    */
@@ -56,7 +76,6 @@ class OnboardingService {
     chatId: string,
     user: OnboardingUser,
   ): Promise<void> {
-    // Ensure onboarding state exists
     this.initializeOnboarding(groupId, chatId);
 
     // Check if user is already in pending
@@ -426,11 +445,97 @@ class OnboardingService {
       // Check if all users are complete
       const remainingUsers = onboardingStore.getPendingUsers(groupId);
       if (remainingUsers.length === 0) {
-        onboardingStore.completeOnboarding(groupId);
+        // Before completing, scan for other group members who might need onboarding
+        await this.scanGroupMembers(groupId, chatId);
+
+        // Check again after scan
+        if (onboardingStore.getPendingUsers(groupId).length === 0) {
+          onboardingStore.completeOnboarding(groupId);
+          console.log(
+            `[OnboardingService] All users onboarded in group ${groupId}`,
+          );
+          await sendMessage(
+            chatId,
+            `🚀 Everyone is set! The group is ready to register expenses.`,
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * Scan group members and add those missing info to onboarding
+   */
+  async scanGroupMembers(groupId: string, chatId: string): Promise<void> {
+    console.log(
+      `[OnboardingService] Scanning group ${groupId} for missing info`,
+    );
+    try {
+      const botId = await this.getBotId();
+
+      // Proactively fetch administrators to register them if they haven't spoken yet
+      try {
+        const admins = await getChatAdministrators(chatId);
+        for (const admin of admins) {
+          // Skip bots
+          if (admin.user.is_bot) continue;
+
+          const providerId = `${admin.user.id}`;
+          if (providerId === botId) continue;
+
+          // Register user and add as member
+          const user = await userRepository.findOrCreate({
+            provider: 'telegram',
+            provider_id: providerId,
+            name:
+              admin.user.first_name +
+              (admin.user.last_name ? ` ${admin.user.last_name}` : ''),
+            username: admin.user.username,
+          });
+
+          await groupMembersService.addMember(groupId, user.id);
+        }
+      } catch (adminError) {
+        console.error('[OnboardingService] Error fetching admins:', adminError);
+      }
+
+      const membersNeedingHelp =
+        await groupMembersService.getMembersNeedingOnboarding(groupId);
+
+      // If we still have missing people, or we suspect there are unregistered people
+      const memberCount = await getChatMemberCount(chatId);
+      const registeredMembers =
+        await groupMembersService.getMembersByGroup(groupId);
+
+      // registeredMembers includes the bot if it's in the DB, but usually bot is not a 'member' in DB
+      // memberCount includes the bot
+      const unregisteredCount = memberCount - registeredMembers.length - 1; // -1 for the bot
+
+      if (unregisteredCount > 0) {
         console.log(
-          `[OnboardingService] All users onboarded in group ${groupId}`,
+          `[OnboardingService] Detected ${unregisteredCount} unregistered members in group ${groupId}`,
+        );
+        await sendMessage(
+          chatId,
+          `🔍 I see there are ${unregisteredCount} more members here that I don't know yet! Please say "hi" so I can register you and complete the group setup.`,
         );
       }
+
+      for (const member of membersNeedingHelp) {
+        // Skip the bot itself if it somehow got registered
+        if (member.user.id === botId) continue;
+
+        await this.addUserToOnboarding(groupId, chatId, {
+          userId: member.user.id,
+          providerId: '', // Will be resolved if needed
+          name: member.user.name,
+          username: undefined,
+          hasEmail: !!member.user.email,
+          hasPixKey: !!member.user.pix_key,
+        });
+      }
+    } catch (error) {
+      console.error('[OnboardingService] Error scanning group members:', error);
     }
   }
 
