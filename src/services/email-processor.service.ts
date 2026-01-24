@@ -20,13 +20,24 @@ class EmailProcessorService {
    * Process an incoming email webhook from Resend
    */
   async processIncomingEmail(payload: ResendWebhookPayload) {
+    if (!payload || !payload.to) {
+      console.error(
+        '[EmailProcessor] Invalid payload received (missing to/from):',
+        JSON.stringify(payload),
+      );
+      return;
+    }
+
+    // Ensure 'to' is an array
+    const recipients = Array.isArray(payload.to) ? payload.to : [payload.to];
+
     console.log(
-      `[EmailProcessor] Processing email from ${payload.from} to ${payload.to.join(', ')}`,
+      `[EmailProcessor] Processing email from ${payload.from} to ${recipients.join(', ')}`,
     );
 
     // 1. Extract group_id from recipient email
     // Format: <group_id>@brorlandi.xyz
-    const recipient = payload.to.find((email) =>
+    const recipient = recipients.find((email) =>
       email.endsWith('@brorlandi.xyz'),
     );
 
