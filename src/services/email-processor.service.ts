@@ -19,8 +19,10 @@ class EmailProcessorService {
   /**
    * Process an incoming email webhook from Resend
    */
-  async processIncomingEmail(payload: ResendWebhookPayload) {
-    if (!payload || !payload.to) {
+  async processIncomingEmail(payload: { data: ResendWebhookPayload }) {
+    const email = payload.data;
+
+    if (!email || !email.to) {
       console.error(
         '[EmailProcessor] Invalid payload received (missing to/from):',
         JSON.stringify(payload),
@@ -29,16 +31,16 @@ class EmailProcessorService {
     }
 
     // Ensure 'to' is an array
-    const recipients = Array.isArray(payload.to) ? payload.to : [payload.to];
+    const recipients = Array.isArray(email.to) ? email.to : [email.to];
 
     console.log(
-      `[EmailProcessor] Processing email from ${payload.from} to ${recipients.join(', ')}`,
+      `[EmailProcessor] Processing email from ${email.from} to ${recipients.join(', ')}`,
     );
 
     // 1. Extract group_id from recipient email
     // Format: <group_id>@brorlandi.xyz
-    const recipient = recipients.find((email) =>
-      email.endsWith('@brorlandi.xyz'),
+    const recipient = recipients.find((toAddress) =>
+      toAddress.endsWith('@brorlandi.xyz'),
     );
 
     if (!recipient) {
@@ -74,13 +76,24 @@ class EmailProcessorService {
     const processedMessage = {
       provider: 'email' as const,
       messageId: `email-${Date.now()}`,
-      raw: payload,
+      raw: email,
       chat: { id: chatId, type: 'group' as const },
-      user: { id: `email:${payload.from}`, name: payload.from }, // Virtual user for email sender
+      user: { id: `email:${email.from}`, name: email.from }, // Virtual user for email sender
       content: [
         {
           type: 'text' as const,
-          text: `(Email from ${payload.from})\nSubject: ${payload.subject}\n\n${payload.text}`,
+          text: `(Email from ${email.from})
+Subject: ${email.subject}
+
+--- Plain Text Content ---
+${email.text || '(No plain text provided)'}
+
+${
+  email.html
+    ? `--- HTML Content ---
+${email.html}`
+    : ''
+}`,
         },
       ],
     };
@@ -89,12 +102,16 @@ class EmailProcessorService {
     const agentResponse = await agentService.process(processedMessage);
 
     // 4. Handle Agent Response
-    if (agentResponse.error) {
+    // If error=true but intent is 'expense', treat as partial extraction (Draft)
+    const isPartialExpense =
+      agentResponse.error && agentResponse.intent === 'expense';
+
+    if (agentResponse.error && !isPartialExpense) {
       console.log('[EmailProcessor] Agent could not extract transaction');
       // Optional: Reply to email saying we couldn't understand
       await this.replyToEmail(
-        payload.from,
-        payload.subject,
+        email.from,
+        email.subject,
         `
         Hi there,
         
@@ -114,26 +131,41 @@ class EmailProcessorService {
       chatId, // Telegram Chat ID for notification
       messageId: 0, // No Telegram message ID associated directly
       provider: 'email',
-      providerUserId: payload.from,
+      providerUserId: email.from,
       transaction: agentResponse,
       userId: undefined, // We don't have a mapped user ID yet
       source: 'email',
-      emailReplyTo: payload.from,
-      emailSubject: payload.subject,
+      emailReplyTo: email.from,
+      emailSubject: email.subject,
     });
 
     // 6. Notify Telegram Group
-    const text = [
+    const lines = [
       '📧 *New Email Request*',
-      `From: ${payload.from}`,
-      `Subject: ${payload.subject}`,
+      `From: ${email.from}`,
+      `Subject: ${email.subject}`,
       '',
-      'I found a transaction:',
-      `• Item: ${agentResponse.item_description || 'N/A'}`,
-      `• Amount: ${agentResponse.amount} ${agentResponse.currency || ''}`,
-      '',
-      'Do you want to confirm this expense?',
-    ].join('\n');
+    ];
+
+    if (isPartialExpense) {
+      lines.push('⚠️ *Ambiguous Expense Detected*');
+      lines.push('I think this is an expense, but I missed the details.');
+    } else {
+      lines.push('I found a transaction:');
+    }
+
+    lines.push(`• Item: ${agentResponse.item_description || 'N/A'}`);
+    lines.push(
+      `• Amount: ${agentResponse.amount || '?'} ${agentResponse.currency || ''}`,
+    );
+
+    if (isPartialExpense) {
+      lines.push('', 'Please confirm and edit the details if needed.');
+    } else {
+      lines.push('', 'Do you want to confirm this expense?');
+    }
+
+    const text = lines.join('\n');
 
     const buttons = [
       [
@@ -146,8 +178,8 @@ class EmailProcessorService {
 
     // 7. Acknowledge receipt to sender
     await this.replyToEmail(
-      payload.from,
-      payload.subject,
+      email.from,
+      email.subject,
       `
       Hi there,
       
