@@ -3,6 +3,9 @@ import cors from '@fastify/cors'
 import swagger from '@fastify/swagger'
 import { healthRoutes } from './modules/health/health.routes.js'
 import { webhookRoutes } from './modules/webhook/webhook.routes.js'
+import { authRoutes } from './modules/auth/auth.routes.js'
+import { userRoutes } from './modules/user/user.routes.js'
+import { dashboardRoutes } from './modules/dashboard/dashboard.routes.js'
 
 // Register adapters
 import './modules/telegram/telegram.adapter.js'
@@ -32,6 +35,9 @@ export async function buildApp() {
 
   await app.register(healthRoutes, { prefix: '/' })
   await app.register(webhookRoutes, { prefix: '/webhook' })
+  await app.register(authRoutes, { prefix: '/auth' })
+  await app.register(userRoutes, { prefix: '/users' })
+  await app.register(dashboardRoutes, { prefix: '/dashboard' })
 
   return app
 }
