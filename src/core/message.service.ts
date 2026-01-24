@@ -227,7 +227,7 @@ export class MessageService {
           `[MessageService] Processing /balance command for group ${groupId}`,
         );
         try {
-          // Fetch expenses
+          // 1. Fetch expenses for itemized list
           const expenses = await expenseRepository.findByGroup(groupId);
 
           if (expenses.length === 0) {
@@ -238,8 +238,21 @@ export class MessageService {
             };
           }
 
-          // Group by Payer (since we don't have category in DB yet)
-          // The user asked for "Category and User", but we only support User for now.
+          // 2. Fetch group balance summary
+          const balances = await expenseRepository.getGroupBalance(groupId);
+
+          // 3. Format helper
+          const formatCurrency = (amountCents: number) => {
+            const amount = amountCents / 100;
+            return amount.toLocaleString('en-US', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            });
+          };
+
+          const lines = ['📊 *Group Expenses Report*', ''];
+
+          // --- Itemized List ---
           const expensesByUser = new Map<
             string,
             { name: string; total: number; items: typeof expenses }
@@ -262,18 +275,36 @@ export class MessageService {
             userGroup.items.push(expense);
           }
 
-          const lines = ['📊 *Group Expenses Report*', ''];
-
           for (const [_, group] of expensesByUser) {
             lines.push(
-              `👤 *${group.name}* (Total: ${(group.total / 100).toFixed(2)})`,
+              `👤 *${group.name}* (Total: ${formatCurrency(group.total)})`,
             );
             for (const item of group.items) {
               lines.push(
-                `• ${item.description}: ${(item.amount_cents / 100).toFixed(2)}`,
+                `• ${item.description}: ${formatCurrency(item.amount_cents)}`,
               );
             }
             lines.push('');
+          }
+
+          // --- Balance Summary ---
+          if (balances.length > 0) {
+            lines.push('⚖️ *Final Balances*', '');
+
+            for (const balance of balances) {
+              const { user_name, balance_cents } = balance;
+              const amountFormatted = formatCurrency(Math.abs(balance_cents));
+
+              if (balance_cents > 0) {
+                // Positive balance = To Receive
+                lines.push(`🟢 *${user_name}* receives ${amountFormatted}`);
+              } else if (balance_cents < 0) {
+                // Negative balance = To Pay
+                lines.push(`🔴 *${user_name}* owes ${amountFormatted}`);
+              } else {
+                lines.push(`⚪ *${user_name}* is settled`);
+              }
+            }
           }
 
           return {
