@@ -95,6 +95,7 @@ Records expenses paid by a user within a group.
 | `paid_by_user_id` | uuid | - | NO | FK referencing `users.id` (Who paid) |
 | `description` | text | - | NO | Description of the expense |
 | `amount_cents` | int | - | NO | Amount in cents (must be > 0) |
+| `category` | text | NULL | YES | Category: 'food', 'transport', 'accommodation', 'entertainment', 'shopping', 'services', 'health', 'other' |
 | `created_at` | timestamptz | `now()` | YES | Timestamp of creation |
 | `updated_at` | timestamptz | `now()` | YES | Timestamp of last update |
 

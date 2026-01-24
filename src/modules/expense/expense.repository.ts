@@ -1,13 +1,24 @@
 import { supabase } from '../../config/database.js';
 
+export type ExpenseCategory = 
+  | 'food' 
+  | 'transport' 
+  | 'accommodation' 
+  | 'entertainment' 
+  | 'shopping' 
+  | 'services' 
+  | 'health' 
+  | 'other'
+
 export interface Expense {
-  id: string;
-  group_id: string;
-  paid_by_user_id: string;
-  description: string;
-  amount_cents: number;
-  created_at: string;
-  updated_at: string;
+  id: string
+  group_id: string
+  paid_by_user_id: string
+  description: string
+  amount_cents: number
+  category: ExpenseCategory | null
+  created_at: string
+  updated_at: string
 }
 
 export interface ExpenseWithPayer extends Expense {
@@ -15,15 +26,17 @@ export interface ExpenseWithPayer extends Expense {
 }
 
 export interface CreateExpenseDTO {
-  group_id: string;
-  paid_by_user_id: string;
-  description: string;
-  amount_cents: number;
+  group_id: string
+  paid_by_user_id: string
+  description: string
+  amount_cents: number
+  category?: ExpenseCategory
 }
 
 export interface UpdateExpenseDTO {
-  description?: string;
-  amount_cents?: number;
+  description?: string
+  amount_cents?: number
+  category?: ExpenseCategory
 }
 
 export interface UserBalance {
@@ -161,7 +174,7 @@ export class ExpenseRepository {
 
     // 6. Calcular balance de cada membro (pagou - deve)
     const balances: UserBalance[] = members.map((member) => {
-      const user = member.users as { name: string; pix_key?: string } | null;
+      const user = (Array.isArray(member.users) ? member.users[0] : member.users) as { name: string; pix_key?: string } | null
       const totalPaid = paidByUser.get(member.user_id) || 0;
       const balance = totalPaid - sharePerMember;
 
