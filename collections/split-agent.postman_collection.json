@@ -58,6 +58,35 @@
       ]
     },
     {
+      "name": "Admin Dashboard",
+      "item": [
+        {
+          "name": "Get Admin Summary",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/admin/dashboard/summary",
+            "description": "Retorna os 4 cards principais: Total Expenses, Active Groups, Average Split, Pending Transactions"
+          }
+        },
+        {
+          "name": "Get Admin Stats",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/admin/dashboard/stats",
+            "description": "Retorna estatísticas para gráficos: Expenses Over Time (6 meses) e Expenses by Category"
+          }
+        },
+        {
+          "name": "Get Admin Groups",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/admin/dashboard/groups",
+            "description": "Retorna lista de todos os grupos com membros e total gasto"
+          }
+        }
+      ]
+    },
+    {
       "name": "Expenses",
       "item": [
         {
