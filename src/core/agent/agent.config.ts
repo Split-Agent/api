@@ -31,8 +31,8 @@ export function createLLM(options?: {
  */
 export function createVisionLLM(): ChatOpenAI {
   return createLLM({
-    modelName: 'anthropic/claude-sonnet-4.5', // Vision-capable model with structured output support
-    // modelName: 'x-ai/grok-4.1-fast', // Fast model for text
+    // modelName: 'anthropic/claude-sonnet-4.5', // Vision-capable model with structured output support
+    modelName: 'x-ai/grok-4.1-fast', // Fast model for text
     temperature: 0.3, // Lower temperature for more consistent structured output
   });
 }
