@@ -324,3 +324,44 @@ export async function editMessageWithButtons(
 
   console.log('[Telegram API] Message edited successfully');
 }
+
+/**
+ * Send a photo to a Telegram chat
+ */
+export async function sendPhoto(
+  chatId: string,
+  photo: Buffer,
+  caption?: string,
+): Promise<number> {
+  const token = getBotToken();
+  const url = `${TELEGRAM_API_BASE}/bot${token}/sendPhoto`;
+
+  const formData = new FormData();
+  formData.append('chat_id', chatId);
+
+  // Append photo as a Blob-like object
+  const blob = new Blob([new Uint8Array(photo)], { type: 'image/png' });
+  formData.append('photo', blob, 'qrcode.png');
+
+  if (caption) {
+    formData.append('caption', caption);
+    formData.append('parse_mode', 'Markdown');
+  }
+
+  const response = await fetch(url, {
+    method: 'POST',
+    body: formData,
+  });
+
+  const data = (await response.json()) as SendMessageResponse & {
+    ok: boolean;
+    description?: string;
+  };
+
+  if (!data.ok) {
+    console.error('[Telegram API] Failed to send photo:', data.description);
+    throw new Error(`Telegram API error: ${data.description}`);
+  }
+
+  return data.result?.message_id ?? 0;
+}

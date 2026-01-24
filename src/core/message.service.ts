@@ -14,7 +14,7 @@ import { SaveMessageUseCase } from '../modules/message/use-cases/save-message/sa
 import { pendingTransactionStore } from './memory/pending-transaction.store.js';
 import { onboardingService } from '../services/onboarding.service.js';
 import { usersService } from '../services/users.service.js';
-import { sendMessage } from '../modules/telegram/telegram.api.js';
+import { sendMessage, sendPhoto } from '../modules/telegram/telegram.api.js';
 
 const saveMessage = new SaveMessageUseCase();
 
@@ -408,6 +408,27 @@ export class MessageService {
               ].join('\n');
 
               await sendMessage(message.chat.id, pixMessage);
+
+              try {
+                // Generate and send QR Code
+                const { toBuffer } = await import('qrcode');
+                const qrBuffer = await toBuffer(settlement.pix_code, {
+                  width: 400,
+                  margin: 2,
+                  color: {
+                    dark: '#000000',
+                    light: '#FFFFFF',
+                  },
+                });
+
+                await sendPhoto(
+                  message.chat.id.toString(),
+                  qrBuffer,
+                  `QR Code for R$ ${amount}`,
+                );
+              } catch (qrError) {
+                console.error('Error sending QR Code:', qrError);
+              }
             }
           }
 

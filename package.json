@@ -31,12 +31,14 @@
     "luxon": "^3.7.2",
     "pdf-parse": "^2.4.5",
     "pix-payload": "^1.0.4",
+    "qrcode": "^1.5.4",
     "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/luxon": "^3.7.1",
     "@types/node": "^25.0.10",
     "@types/pdf-parse": "^1.1.5",
+    "@types/qrcode": "^1.5.6",
     "supabase": "^2.72.8",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
