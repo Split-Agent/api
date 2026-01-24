@@ -8,12 +8,19 @@ export const AgentResponseSchema = z.object({
   error: z.boolean().describe('Whether the request failed or requires more information'),
   message: z.string().describe('When error=true: a user-friendly message asking for missing information. When error=false: a confirmation or summary message.'),
   
-  // Extracted data fields - null when error=true
-  // TODO: Replace these with your actual data fields
-  item_description: z.string().nullable().describe('Description of the item or expense'),
+  // Intent type - determines how the transaction is processed
+  intent: z.enum(['expense', 'payment']).nullable().describe('The type of transaction: "expense" for recording a purchase/expense, "payment" for recording a payment made to another person'),
+  
+  // Shared fields
   amount: z.number().nullable().describe('The monetary amount'),
-  currency: z.string().nullable().describe('The currency code (e.g., USD, EUR)'),
-  category: z.string().nullable().describe('Category of the expense'),
+  currency: z.string().nullable().describe('The currency code (e.g., USD, EUR, BRL)'),
+  
+  // Expense-specific fields
+  item_description: z.string().nullable().describe('Description of the item or expense (for expense intent)'),
+  category: z.string().nullable().describe('Category of the expense (for expense intent)'),
+  
+  // Payment-specific fields
+  recipient_name: z.string().nullable().describe('Name or username of the person who received the payment (for payment intent)'),
 })
 
 export type AgentResponse = z.infer<typeof AgentResponseSchema>
@@ -36,9 +43,25 @@ export function createErrorResponse(description: string, requestMessage: string)
   return {
     error: true,
     message: requestMessage,
-    item_description: null,
+    intent: null,
     amount: null,
     currency: null,
+    item_description: null,
     category: null,
+    recipient_name: null,
   }
+}
+
+/**
+ * Helper to check if response is a payment intent
+ */
+export function isPaymentIntent(response: AgentResponse): boolean {
+  return !response.error && response.intent === 'payment'
+}
+
+/**
+ * Helper to check if response is an expense intent
+ */
+export function isExpenseIntent(response: AgentResponse): boolean {
+  return !response.error && response.intent === 'expense'
 }

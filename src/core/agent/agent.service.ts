@@ -4,15 +4,29 @@ import { AgentResponse, AgentResponseSchema, createErrorResponse } from './schem
 import { sessionStore } from '../memory/session.store.js'
 import { ProcessedMessage, ProcessedContent } from '../message.types.js'
 
-const SYSTEM_PROMPT = `You are a helpful assistant that extracts expense/transaction data from user messages.
-Your task is to analyze the user's input (which may include text, transcribed audio, or image descriptions) and extract relevant information.
+const SYSTEM_PROMPT = `You are a helpful assistant that extracts transaction data from user messages.
+Your task is to analyze the user's input (which may include text or transcribed audio) and determine the intent and extract relevant information.
+
+There are two types of transactions you need to detect:
+
+1. EXPENSE (intent: "expense") - When someone records a purchase or expense they made
+   Examples: "I bought lunch for 25 dollars", "Paid 50 for groceries", "Got gas for 40 bucks"
+   Required fields: item_description, amount, currency, category
+   
+2. PAYMENT (intent: "payment") - When someone records that they paid/transferred money to another person
+   Examples: "I paid John 50 dollars", "Sent Maria 100 reais", "Transferred 25 to @username"
+   Required fields: recipient_name (the person's name or @username), amount, currency
 
 Response rules:
-- Set error=false when you can extract the expense data, and fill in the fields (item_description, amount, currency, category)
-- Set error=true when information is missing, and use the message field to ask the user for what's needed
+- First determine the intent based on whether the user is recording an expense or a payment to someone
+- Set error=false when you can extract the required data for the detected intent
+- Set error=true when required information is missing, and use the message field to ask for what's needed
 - The message field should always contain a user-friendly response
 - For amounts, extract the numeric value (e.g., "20 dollars" → amount: 20, currency: "USD")
-- Set fields to null when the information is not available or when error=true`
+- For recipient_name in payments, extract the name as mentioned (e.g., "paid John" → recipient_name: "John", "sent @maria" → recipient_name: "maria")
+- Set fields to null when not applicable to the intent or when error=true
+- For expense intent: set recipient_name to null
+- For payment intent: set item_description and category to null`
 
 /**
  * Build message content for the LLM from processed content

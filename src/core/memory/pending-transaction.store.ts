@@ -12,6 +12,12 @@ export interface PendingTransaction {
   providerGroupId?: string
   transaction: AgentResponse
   createdAt: number
+  // Payment-specific fields (only set when transaction.intent === 'payment')
+  recipientUserId?: string
+  recipientName?: string
+  // Ambiguous state - when we can't determine if it's expense or settlement
+  isAmbiguous?: boolean
+  originalRecipientName?: string // The name that wasn't found in the group
 }
 
 // TTL in milliseconds (default 5 minutes)

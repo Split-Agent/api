@@ -8,11 +8,14 @@ import {
   sendMessageWithButtons,
   answerCallbackQuery,
   editMessageText,
+  editMessageWithButtons,
 } from './modules/telegram/telegram.api.js';
 import { parseCallbackQuery } from './modules/telegram/telegram.adapter.js';
 import { pendingTransactionStore } from './core/memory/pending-transaction.store.js';
-import { onboardingService } from './services/onboarding.service.js';
+import { expenseRepository } from './modules/expense/expense.repository.js';
+import { settlementRepository } from './modules/settlement/settlement.repository.js';
 import { groupRepository } from './modules/group/group.repository.js';
+import { onboardingService } from './services/onboarding.service.js';
 
 /**
  * Handle onboarding callback queries (email/pix confirmation buttons)
@@ -147,21 +150,246 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
     // Remove from pending store
     pendingTransactionStore.remove(pendingId);
 
-    // Format success message with transaction details
-    const { transaction } = pending;
+    const { transaction, groupId, userId, recipientUserId, recipientName } =
+      pending;
+
+    // Check if this is a payment (has recipientUserId)
+    if (recipientUserId && groupId && userId && transaction.amount !== null) {
+      // Save as settlement (payment to another user)
+      try {
+        const amountCents = Math.round(transaction.amount * 100);
+        await settlementRepository.create({
+          group_id: groupId,
+          from_user_id: userId,
+          to_user_id: recipientUserId,
+          amount_cents: amountCents,
+          status: 'paid',
+        });
+
+        const successMessage = [
+          '✅ *Payment recorded!*',
+          '',
+          `• To: ${recipientName}`,
+          `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
+          '',
+          '💾 _Saved to group settlements_',
+        ].join('\n');
+
+        await editMessageText(chatId, messageId, successMessage);
+        console.log(
+          `[Telegram] Payment saved: ${transaction.amount} ${transaction.currency || ''} to ${recipientName}`,
+        );
+      } catch (error) {
+        console.error('[Telegram] Failed to save payment:', error);
+        await editMessageText(
+          chatId,
+          messageId,
+          '❌ Failed to save payment. Please try again.',
+        );
+      }
+    } else {
+      // Save as expense (regular transaction)
+      let savedExpense = false;
+      if (groupId && userId && transaction.amount !== null) {
+        try {
+          const amountCents = Math.round(transaction.amount * 100);
+          await expenseRepository.create({
+            group_id: groupId,
+            paid_by_user_id: userId,
+            description: transaction.item_description || 'Expense',
+            amount_cents: amountCents,
+          });
+          savedExpense = true;
+          console.log(
+            `[Telegram] Expense saved: ${transaction.item_description} - ${transaction.amount} ${transaction.currency || ''}`,
+          );
+        } catch (error) {
+          console.error('[Telegram] Failed to save expense:', error);
+        }
+      }
+
+      // Format success message with transaction details
+      const successMessage = [
+        '✅ *Expense confirmed!*',
+        '',
+        `• Item: ${transaction.item_description || 'N/A'}`,
+        `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
+        `• Category: ${transaction.category || 'N/A'}`,
+        ...(savedExpense ? ['', '💾 _Saved to group expenses_'] : []),
+      ].join('\n');
+
+      await editMessageText(chatId, messageId, successMessage);
+      console.log(`[Telegram] Expense ${pendingId} confirmed`);
+    }
+  } else if (action === 'confirm_expense') {
+    // Handle ambiguous transaction confirmed as expense
+    pendingTransactionStore.remove(pendingId);
+
+    const { transaction, groupId, userId } = pending;
+
+    let savedExpense = false;
+    if (groupId && userId && transaction.amount !== null) {
+      try {
+        const amountCents = Math.round(transaction.amount * 100);
+        await expenseRepository.create({
+          group_id: groupId,
+          paid_by_user_id: userId,
+          description:
+            transaction.item_description ||
+            transaction.recipient_name ||
+            'Expense',
+          amount_cents: amountCents,
+        });
+        savedExpense = true;
+        console.log(
+          `[Telegram] Ambiguous transaction saved as expense: ${transaction.amount} ${transaction.currency || ''}`,
+        );
+      } catch (error) {
+        console.error('[Telegram] Failed to save expense:', error);
+      }
+    }
+
     const successMessage = [
-      '✅ *Transaction confirmed!*',
+      '🧾 *Expense confirmed!*',
       '',
-      `• Item: ${transaction.item_description || 'N/A'}`,
+      `• Item: ${transaction.item_description || transaction.recipient_name || 'Expense'}`,
       `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
-      `• Category: ${transaction.category || 'N/A'}`,
+      ...(transaction.category ? [`• Category: ${transaction.category}`] : []),
+      ...(savedExpense ? ['', '💾 _Saved to group expenses_'] : []),
     ].join('\n');
 
     await editMessageText(chatId, messageId, successMessage);
-    console.log(`[Telegram] Transaction ${pendingId} confirmed`);
+  } else if (action === 'confirm_settlement') {
+    // Handle ambiguous transaction confirmed as settlement
+    // Show list of group members to select the recipient
+    const { transaction, groupId, userId, originalRecipientName } = pending;
 
-    // TODO: Save to database here if needed
-    // await saveTransactionToDatabase(pending)
+    if (!groupId) {
+      pendingTransactionStore.remove(pendingId);
+      await editMessageText(
+        chatId,
+        messageId,
+        '❌ Settlements can only be recorded in group chats.',
+      );
+      return true;
+    }
+
+    // Get all group members
+    const members = await groupRepository.getMembers(groupId);
+
+    // Filter out the current user (can't pay yourself)
+    const otherMembers = members.filter((m) => m.userId !== userId);
+
+    if (otherMembers.length === 0) {
+      pendingTransactionStore.remove(pendingId);
+      await editMessageText(
+        chatId,
+        messageId,
+        '❌ No other members found in this group. Ask others to send a message first.',
+      );
+      return true;
+    }
+
+    // Create buttons for each member (max 2 per row for better display)
+    const memberButtons: Array<Array<{ text: string; callback_data: string }>> =
+      [];
+    for (let i = 0; i < otherMembers.length; i += 2) {
+      const row: Array<{ text: string; callback_data: string }> = [];
+      row.push({
+        text: otherMembers[i].userName,
+        callback_data: `select_recipient:${pendingId}:${otherMembers[i].userId}`,
+      });
+      if (otherMembers[i + 1]) {
+        row.push({
+          text: otherMembers[i + 1].userName,
+          callback_data: `select_recipient:${pendingId}:${otherMembers[i + 1].userId}`,
+        });
+      }
+      memberButtons.push(row);
+    }
+    // Add cancel button
+    memberButtons.push([
+      { text: '❌ Cancel', callback_data: `cancel:${pendingId}` },
+    ]);
+
+    const selectMessage = [
+      '🤝 *Select who you paid:*',
+      '',
+      `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
+      ...(originalRecipientName
+        ? [`• Originally mentioned: "${originalRecipientName}"`]
+        : []),
+      '',
+      'Choose the recipient from the list below:',
+    ].join('\n');
+
+    await editMessageWithButtons(
+      chatId,
+      messageId,
+      selectMessage,
+      memberButtons,
+    );
+    console.log(
+      `[Telegram] Showing ${otherMembers.length} group members for settlement selection`,
+    );
+  } else if (action === 'select_recipient') {
+    // Handle recipient selection for settlement
+    const recipientUserId = data.split(':')[2];
+
+    if (!recipientUserId) {
+      await editMessageText(chatId, messageId, '❌ Invalid recipient selection.');
+      return true;
+    }
+
+    pendingTransactionStore.remove(pendingId);
+
+    const { transaction, groupId, userId } = pending;
+
+    if (!groupId || !userId || transaction.amount === null) {
+      await editMessageText(
+        chatId,
+        messageId,
+        '❌ Missing required data for settlement.',
+      );
+      return true;
+    }
+
+    // Get recipient name for confirmation message
+    const members = await groupRepository.getMembers(groupId);
+    const recipient = members.find((m) => m.userId === recipientUserId);
+    const recipientName = recipient?.userName || 'Unknown';
+
+    try {
+      const amountCents = Math.round(transaction.amount * 100);
+      await settlementRepository.create({
+        group_id: groupId,
+        from_user_id: userId,
+        to_user_id: recipientUserId,
+        amount_cents: amountCents,
+        status: 'paid',
+      });
+
+      const successMessage = [
+        '✅ *Payment recorded!*',
+        '',
+        `• To: ${recipientName}`,
+        `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
+        '',
+        '💾 _Saved to group settlements_',
+      ].join('\n');
+
+      await editMessageText(chatId, messageId, successMessage);
+      console.log(
+        `[Telegram] Settlement saved: ${transaction.amount} ${transaction.currency || ''} to ${recipientName}`,
+      );
+    } catch (error) {
+      console.error('[Telegram] Failed to save settlement:', error);
+      await editMessageText(
+        chatId,
+        messageId,
+        '❌ Failed to save settlement. Please try again.',
+      );
+    }
   } else if (action === 'cancel') {
     // Remove from pending store
     pendingTransactionStore.remove(pendingId);
