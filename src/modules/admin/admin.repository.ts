@@ -289,6 +289,25 @@ export class AdminRepository {
 
     return adminGroups
   }
+
+  async getAllExpenses(): Promise<any[]> {
+    // Buscar todas as expenses com informações de grupo e usuário
+    const { data: expenses, error: expensesError } = await supabase
+      .from('expenses')
+      .select(`
+        *,
+        paid_by:users!paid_by_user_id(id, name),
+        group:groups!group_id(id, title)
+      `)
+      .order('created_at', { ascending: false })
+
+    if (expensesError) {
+      console.error('Error fetching all expenses:', expensesError)
+      throw expensesError
+    }
+
+    return expenses || []
+  }
 }
 
 export const adminRepository = new AdminRepository()
