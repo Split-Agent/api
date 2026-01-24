@@ -14,11 +14,26 @@ Configure as variáveis antes de usar:
 | `groupId` | UUID de um grupo existente | `123e4567-e89b-...` |
 | `userId1` | UUID do primeiro usuário | `123e4567-e89b-...` |
 | `userId2` | UUID do segundo usuário | `123e4567-e89b-...` |
+| `userId3` | UUID do terceiro usuário (Carlos) | `123e4567-e89b-...` |
 | `expenseId` | UUID de uma expense (após criar) | `123e4567-e89b-...` |
 | `settlementId` | UUID de um settlement (após criar) | `123e4567-e89b-...` |
 
+### Endpoints Admin Dashboard
+
+| Endpoint | Descrição |
+|----------|-----------|
+| `GET /admin/dashboard/summary` | Cards de resumo (dados globais) |
+| `GET /admin/dashboard/stats` | Estatísticas para gráficos |
+| `GET /admin/dashboard/groups` | Lista de todos os grupos |
+
 ### Fluxo de Teste Sugerido
 
+#### Admin Dashboard (Dados Globais)
+1. **Get Admin Summary** - Ver cards de resumo (Total Expenses, Active Groups, Average Split, Pending Transactions)
+2. **Get Admin Stats** - Ver gráficos (Expenses Over Time, Expenses by Category)
+3. **Get Admin Groups** - Ver lista de todos os grupos com membros e total gasto
+
+#### Expenses e Settlements
 1. **Health Check** - Verificar se API está rodando
 2. **List Groups** - Obter um `groupId` existente
 3. **Get Group Members** - Obter `userId1` e `userId2`
