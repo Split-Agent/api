@@ -220,6 +220,19 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
 
       await editMessageText(chatId, messageId, successMessage);
       console.log(`[Telegram] Expense ${pendingId} confirmed`);
+
+      // Reply to email if source is email
+      if (pending.source === 'email' && pending.emailReplyTo) {
+        import('./services/email-processor.service.js').then(
+          ({ emailProcessorService }) => {
+            emailProcessorService.replyToEmail(
+              pending.emailReplyTo!,
+              pending.emailSubject || 'Expense Update',
+              `✅ Expense confirmed!\n\nItem: ${transaction.item_description}\nAmount: ${transaction.amount} ${transaction.currency || ''}\n\nRecorded in group.`,
+            );
+          },
+        );
+      }
     }
   } else if (action === 'confirm_expense') {
     // Handle ambiguous transaction confirmed as expense
@@ -244,6 +257,19 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
         console.log(
           `[Telegram] Ambiguous transaction saved as expense: ${transaction.amount} ${transaction.currency || ''}`,
         );
+
+        // Reply to email if source is email
+        if (pending.source === 'email' && pending.emailReplyTo) {
+          import('./services/email-processor.service.js').then(
+            ({ emailProcessorService }) => {
+              emailProcessorService.replyToEmail(
+                pending.emailReplyTo!,
+                pending.emailSubject || 'Expense Update',
+                `✅ Expense confirmed!\n\nItem: ${transaction.item_description}\nAmount: ${transaction.amount} ${transaction.currency || ''}\n\nRecorded in group.`,
+              );
+            },
+          );
+        }
       } catch (error) {
         console.error('[Telegram] Failed to save expense:', error);
       }
@@ -346,7 +372,11 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
     const thirdPart = data.split(':')[2];
 
     if (!thirdPart) {
-      await editMessageText(chatId, messageId, '❌ Invalid recipient selection.');
+      await editMessageText(
+        chatId,
+        messageId,
+        '❌ Invalid recipient selection.',
+      );
       return true;
     }
 
@@ -360,7 +390,11 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
       // New index-based format: sr:pendingId:index
       const index = parseInt(thirdPart, 10);
       if (isNaN(index) || index < 0 || index >= recipientOptions.length) {
-        await editMessageText(chatId, messageId, '❌ Invalid recipient selection.');
+        await editMessageText(
+          chatId,
+          messageId,
+          '❌ Invalid recipient selection.',
+        );
         return true;
       }
       recipientUserId = recipientOptions[index].userId;
@@ -408,6 +442,19 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
       console.log(
         `[Telegram] Settlement saved: ${transaction.amount} ${transaction.currency || ''} to ${recipientName}`,
       );
+
+      // Reply to email if source is email
+      if (pending.source === 'email' && pending.emailReplyTo) {
+        import('./services/email-processor.service.js').then(
+          ({ emailProcessorService }) => {
+            emailProcessorService.replyToEmail(
+              pending.emailReplyTo!,
+              pending.emailSubject || 'Expense Update',
+              `✅ Payment confirmed!\n\nTo: ${recipientName}\nAmount: ${transaction.amount} ${transaction.currency || ''}\n\nRecorded in group.`,
+            );
+          },
+        );
+      }
     } catch (error) {
       console.error('[Telegram] Failed to save settlement:', error);
       await editMessageText(
@@ -422,6 +469,19 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
 
     await editMessageText(chatId, messageId, '❌ Transaction cancelled.');
     console.log(`[Telegram] Transaction ${pendingId} cancelled`);
+
+    // Reply to email if source is email
+    if (pending.source === 'email' && pending.emailReplyTo) {
+      import('./services/email-processor.service.js').then(
+        ({ emailProcessorService }) => {
+          emailProcessorService.replyToEmail(
+            pending.emailReplyTo!,
+            pending.emailSubject || 'Expense Update',
+            `❌ Transaction rejected by group members.`,
+          );
+        },
+      );
+    }
   }
 
   return true;
@@ -467,6 +527,32 @@ const start = async () => {
   });
 
   telegramPolling.start();
+
+  // Add Resend Webhook
+  app.post('/webhooks/resend', async (request, reply) => {
+    try {
+      // Resend sends the payload in the body
+      // We assume simple payload for now, or match Resend schema
+      const payload = request.body as any;
+      console.log('[Resend Webhook] Received email:', payload);
+
+      // Trigger async processing (don't block webhook response)
+      import('./services/email-processor.service.js').then(
+        ({ emailProcessorService }) => {
+          emailProcessorService.processIncomingEmail(payload).catch((err) => {
+            console.error('[Resend Webhook] Error in async processing:', err);
+          });
+        },
+      );
+
+      return reply.status(200).send({ ok: true });
+    } catch (err) {
+      console.error('[Resend Webhook] Error:', err);
+      return reply
+        .status(500)
+        .send({ ok: false, error: 'Internal Server Error' });
+    }
+  });
 
   try {
     await app.listen({ port: 3000, host: '0.0.0.0' });

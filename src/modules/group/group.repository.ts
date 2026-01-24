@@ -91,29 +91,35 @@ export class GroupRepository {
   /**
    * Get all members of a group with their user info
    */
-  async getMembers(groupId: string): Promise<Array<{ userId: string; userName: string }>> {
+  async getMembers(
+    groupId: string,
+  ): Promise<Array<{ userId: string; userName: string }>> {
     const { data: members, error } = await supabase
       .from('group_members')
-      .select(`
+      .select(
+        `
         user_id,
         users!user_id(id, name)
-      `)
-      .eq('group_id', groupId)
+      `,
+      )
+      .eq('group_id', groupId);
 
     if (error || !members) {
-      console.error('Error getting group members:', error)
-      return []
+      console.error('Error getting group members:', error);
+      return [];
     }
 
-    const result: Array<{ userId: string; userName: string }> = []
+    const result: Array<{ userId: string; userName: string }> = [];
     for (const member of members) {
-      const user = member.users as { id: string; name: string } | null
+      const user = (
+        Array.isArray(member.users) ? member.users[0] : member.users
+      ) as { id: string; name: string } | null;
       if (user) {
-        result.push({ userId: user.id, userName: user.name })
+        result.push({ userId: user.id, userName: user.name });
       }
     }
 
-    return result
+    return result;
   }
 
   /**
@@ -121,33 +127,35 @@ export class GroupRepository {
    * Used for fuzzy matching
    */
   private levenshteinDistance(str1: string, str2: string): number {
-    const m = str1.length
-    const n = str2.length
-    const dp: number[][] = Array(m + 1).fill(null).map(() => Array(n + 1).fill(0))
+    const m = str1.length;
+    const n = str2.length;
+    const dp: number[][] = Array(m + 1)
+      .fill(null)
+      .map(() => Array(n + 1).fill(0));
 
-    for (let i = 0; i <= m; i++) dp[i][0] = i
-    for (let j = 0; j <= n; j++) dp[0][j] = j
+    for (let i = 0; i <= m; i++) dp[i][0] = i;
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
 
     for (let i = 1; i <= m; i++) {
       for (let j = 1; j <= n; j++) {
         if (str1[i - 1] === str2[j - 1]) {
-          dp[i][j] = dp[i - 1][j - 1]
+          dp[i][j] = dp[i - 1][j - 1];
         } else {
-          dp[i][j] = 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])
+          dp[i][j] = 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
         }
       }
     }
-    return dp[m][n]
+    return dp[m][n];
   }
 
   /**
    * Calculate similarity score between two strings (0 to 1, where 1 is exact match)
    */
   private stringSimilarity(str1: string, str2: string): number {
-    const maxLen = Math.max(str1.length, str2.length)
-    if (maxLen === 0) return 1
-    const distance = this.levenshteinDistance(str1, str2)
-    return 1 - distance / maxLen
+    const maxLen = Math.max(str1.length, str2.length);
+    if (maxLen === 0) return 1;
+    const distance = this.levenshteinDistance(str1, str2);
+    return 1 - distance / maxLen;
   }
 
   /**
@@ -157,120 +165,138 @@ export class GroupRepository {
    */
   async findMemberByNameOrUsername(
     groupId: string,
-    nameOrUsername: string
+    nameOrUsername: string,
   ): Promise<{ userId: string; userName: string } | null> {
     // Normalize the search term - remove @ prefix if present
-    const searchTerm = nameOrUsername.replace(/^@/, '').toLowerCase().trim()
-    
-    if (!searchTerm) return null
+    const searchTerm = nameOrUsername.replace(/^@/, '').toLowerCase().trim();
+
+    if (!searchTerm) return null;
 
     // First, get all members of the group with their user info
     const { data: members, error } = await supabase
       .from('group_members')
-      .select(`
+      .select(
+        `
         user_id,
         users!user_id(id, name)
-      `)
-      .eq('group_id', groupId)
+      `,
+      )
+      .eq('group_id', groupId);
 
     if (error || !members) {
-      console.error('Error finding group members:', error)
-      return null
+      console.error('Error finding group members:', error);
+      return null;
     }
 
     // Build a list of candidates with their match scores
-    type Candidate = { userId: string; userName: string; score: number }
-    const candidates: Candidate[] = []
+    type Candidate = { userId: string; userName: string; score: number };
+    const candidates: Candidate[] = [];
 
     for (const member of members) {
-      const user = member.users as { id: string; name: string } | null
-      if (!user) continue
+      const user = (
+        Array.isArray(member.users) ? member.users[0] : member.users
+      ) as { id: string; name: string } | null;
+      if (!user) continue;
 
-      const nameLower = user.name.toLowerCase()
-      const nameWords = nameLower.split(/\s+/)
-      let bestScore = 0
+      const nameLower = user.name.toLowerCase();
+      const nameWords = nameLower.split(/\s+/);
+      let bestScore = 0;
 
       // Priority 1: Exact full name match (score: 1.0)
       if (nameLower === searchTerm) {
-        bestScore = 1.0
+        bestScore = 1.0;
       }
       // Priority 2: Exact word match (e.g., "Bruno" matches "Bruno Orlandi") (score: 0.95)
-      else if (nameWords.some(word => word === searchTerm)) {
-        bestScore = 0.95
+      else if (nameWords.some((word) => word === searchTerm)) {
+        bestScore = 0.95;
       }
       // Priority 3: Name starts with search term (score: 0.9)
       else if (nameLower.startsWith(searchTerm)) {
-        bestScore = 0.9
+        bestScore = 0.9;
       }
       // Priority 4: Any word starts with search term (score: 0.85)
-      else if (nameWords.some(word => word.startsWith(searchTerm))) {
-        bestScore = 0.85
+      else if (nameWords.some((word) => word.startsWith(searchTerm))) {
+        bestScore = 0.85;
       }
       // Priority 5: Name contains search term (score: 0.8)
       else if (nameLower.includes(searchTerm)) {
-        bestScore = 0.8
+        bestScore = 0.8;
       }
       // Priority 6: Fuzzy match on full name (score based on similarity * 0.7)
       else {
-        const fullNameSimilarity = this.stringSimilarity(nameLower, searchTerm)
+        const fullNameSimilarity = this.stringSimilarity(nameLower, searchTerm);
         if (fullNameSimilarity > 0.5) {
-          bestScore = Math.max(bestScore, fullNameSimilarity * 0.7)
+          bestScore = Math.max(bestScore, fullNameSimilarity * 0.7);
         }
-        
+
         // Also check fuzzy match on individual words
         for (const word of nameWords) {
-          const wordSimilarity = this.stringSimilarity(word, searchTerm)
+          const wordSimilarity = this.stringSimilarity(word, searchTerm);
           if (wordSimilarity > 0.6) {
-            bestScore = Math.max(bestScore, wordSimilarity * 0.75)
+            bestScore = Math.max(bestScore, wordSimilarity * 0.75);
           }
         }
       }
 
       if (bestScore > 0) {
-        candidates.push({ userId: user.id, userName: user.name, score: bestScore })
+        candidates.push({
+          userId: user.id,
+          userName: user.name,
+          score: bestScore,
+        });
       }
     }
 
     // If we found candidates by name, return the best match
     if (candidates.length > 0) {
-      candidates.sort((a, b) => b.score - a.score)
-      const best = candidates[0]
+      candidates.sort((a, b) => b.score - a.score);
+      const best = candidates[0];
       // Only return if score is good enough (above 0.4 threshold)
       if (best.score >= 0.4) {
-        console.log(`[GroupRepository] Matched "${nameOrUsername}" to "${best.userName}" with score ${best.score.toFixed(2)}`)
-        return { userId: best.userId, userName: best.userName }
+        console.log(
+          `[GroupRepository] Matched "${nameOrUsername}" to "${best.userName}" with score ${best.score.toFixed(2)}`,
+        );
+        return { userId: best.userId, userName: best.userName };
       }
     }
 
     // If no name match, check usernames in user_providers
     for (const member of members) {
-      const user = member.users as { id: string; name: string } | null
-      if (!user) continue
+      const user = (
+        Array.isArray(member.users) ? member.users[0] : member.users
+      ) as { id: string; name: string } | null;
+      if (!user) continue;
 
       const { data: providers } = await supabase
         .from('user_providers')
         .select('username')
-        .eq('user_id', user.id)
+        .eq('user_id', user.id);
 
       if (providers) {
         for (const provider of providers) {
-          if (!provider.username) continue
-          const usernameLower = provider.username.toLowerCase()
-          
+          if (!provider.username) continue;
+          const usernameLower = provider.username.toLowerCase();
+
           // Check exact match, starts with, contains, or fuzzy
-          if (usernameLower === searchTerm ||
-              usernameLower.startsWith(searchTerm) ||
-              usernameLower.includes(searchTerm) ||
-              this.stringSimilarity(usernameLower, searchTerm) > 0.7) {
-            console.log(`[GroupRepository] Matched "${nameOrUsername}" to "${user.name}" via username "${provider.username}"`)
-            return { userId: user.id, userName: user.name }
+          if (
+            usernameLower === searchTerm ||
+            usernameLower.startsWith(searchTerm) ||
+            usernameLower.includes(searchTerm) ||
+            this.stringSimilarity(usernameLower, searchTerm) > 0.7
+          ) {
+            console.log(
+              `[GroupRepository] Matched "${nameOrUsername}" to "${user.name}" via username "${provider.username}"`,
+            );
+            return { userId: user.id, userName: user.name };
           }
         }
       }
     }
 
-    console.log(`[GroupRepository] No match found for "${nameOrUsername}" in group ${groupId}`)
-    return null
+    console.log(
+      `[GroupRepository] No match found for "${nameOrUsername}" in group ${groupId}`,
+    );
+    return null;
   }
 }
 

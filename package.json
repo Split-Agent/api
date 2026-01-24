@@ -33,6 +33,7 @@
     "pdf-parse": "^2.4.5",
     "pix-payload": "^1.0.4",
     "qrcode": "^1.5.4",
+    "resend": "^6.8.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
