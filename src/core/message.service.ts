@@ -14,6 +14,7 @@ import { SaveMessageUseCase } from '../modules/message/use-cases/save-message/sa
 import { pendingTransactionStore } from './memory/pending-transaction.store.js';
 import { onboardingService } from '../services/onboarding.service.js';
 import { usersService } from '../services/users.service.js';
+import { sendMessage, sendPhoto } from '../modules/telegram/telegram.api.js';
 
 const saveMessage = new SaveMessageUseCase();
 
@@ -332,8 +333,17 @@ export class MessageService {
           await settlementRepository.deletePendingByGroup(groupId);
 
           // 2. Calculate simplified debts
+          // We try to get group title for PIX description
+          let groupTitle = 'SplitAgent Group';
+          if (
+            'title' in message.chat &&
+            typeof message.chat.title === 'string'
+          ) {
+            groupTitle = message.chat.title;
+          }
+
           const suggestedSettlements =
-            await settlementRepository.calculateForGroup(groupId);
+            await settlementRepository.calculateForGroup(groupId, groupTitle);
 
           if (suggestedSettlements.length === 0) {
             return {
@@ -379,11 +389,51 @@ export class MessageService {
 
           lines.push('', 'Make these transfers to settle the group debts.');
 
-          return {
-            provider: message.provider,
-            chatId: message.chat.id,
-            text: lines.join('\n'),
-          };
+          // Send summary message first
+          await sendMessage(message.chat.id, lines.join('\n'));
+
+          // Send individual PIX messages
+          for (const settlement of pendingSettlements) {
+            if (settlement.pix_code) {
+              const from = settlement.from_user?.name || 'Unknown';
+              const to = settlement.to_user?.name || 'Unknown';
+              const amount = formatCurrency(settlement.amount_cents);
+
+              const pixMessage = [
+                `📱 DICT/PIX for *${from}* to pay *${to}*`,
+                `Value: R$ ${amount}`,
+                '',
+                'Copy the code below:',
+                `\`${settlement.pix_code}\``,
+              ].join('\n');
+
+              await sendMessage(message.chat.id, pixMessage);
+
+              try {
+                // Generate and send QR Code
+                const { toBuffer } = await import('qrcode');
+                const qrBuffer = await toBuffer(settlement.pix_code, {
+                  width: 400,
+                  margin: 2,
+                  color: {
+                    dark: '#000000',
+                    light: '#FFFFFF',
+                  },
+                });
+
+                await sendPhoto(
+                  message.chat.id.toString(),
+                  qrBuffer,
+                  `QR Code for R$ ${amount}`,
+                );
+              } catch (qrError) {
+                console.error('Error sending QR Code:', qrError);
+              }
+            }
+          }
+
+          // Return null since we already sent messages manually
+          return null;
         } catch (error) {
           console.error('Error processing /pay:', error);
           return {
