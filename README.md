@@ -1,6 +1,14 @@
 # Split Agent API
 
-API built with Fastify and TypeScript.
+Payment splitting agent that helps groups manage shared expenses.
+
+## Channels
+
+| Channel | Status |
+|---------|--------|
+| Telegram | Primary |
+| WhatsApp | Soon |
+| Email | Soon |
 
 ## Requirements
 
