@@ -8,15 +8,21 @@
     "build": "tsc",
     "start": "node dist/server.js"
   },
-  "keywords": ["fastify", "typescript", "api"],
+  "keywords": [
+    "fastify",
+    "typescript",
+    "api"
+  ],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
     "@fastify/cors": "^11.2.0",
-    "fastify": "^5.7.1"
+    "fastify": "^5.7.1",
+    "luxon": "^3.7.2"
   },
   "devDependencies": {
+    "@types/luxon": "^3.7.1",
     "@types/node": "^25.0.10",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
