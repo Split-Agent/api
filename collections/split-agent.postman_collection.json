@@ -1,0 +1,225 @@
+{
+  "info": {
+    "name": "Split Agent API",
+    "description": "Collection para testar as rotas de expenses e settlements",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "groupId",
+      "value": "YOUR_GROUP_ID",
+      "type": "string"
+    },
+    {
+      "key": "userId1",
+      "value": "YOUR_USER_ID_1",
+      "type": "string"
+    },
+    {
+      "key": "userId2",
+      "value": "YOUR_USER_ID_2",
+      "type": "string"
+    },
+    {
+      "key": "expenseId",
+      "value": "YOUR_EXPENSE_ID",
+      "type": "string"
+    },
+    {
+      "key": "settlementId",
+      "value": "YOUR_SETTLEMENT_ID",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Expenses",
+      "item": [
+        {
+          "name": "Create Expense",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/expenses",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"group_id\": \"{{groupId}}\",\n  \"paid_by_user_id\": \"{{userId1}}\",\n  \"description\": \"Jantar no restaurante\",\n  \"amount_cents\": 15000\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Expense by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/expenses/{{expenseId}}"
+          }
+        },
+        {
+          "name": "Update Expense",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/expenses/{{expenseId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Jantar atualizado\",\n  \"amount_cents\": 18000\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Expense",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/expenses/{{expenseId}}"
+          }
+        },
+        {
+          "name": "List Expenses by Group",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/expenses/group/{{groupId}}"
+          }
+        },
+        {
+          "name": "Get Group Balance",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/expenses/group/{{groupId}}/balance"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Settlements",
+      "item": [
+        {
+          "name": "Create Settlement (Manual)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/settlements",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"group_id\": \"{{groupId}}\",\n  \"from_user_id\": \"{{userId2}}\",\n  \"to_user_id\": \"{{userId1}}\",\n  \"amount_cents\": 5000\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Settlement by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/settlements/{{settlementId}}"
+          }
+        },
+        {
+          "name": "Update Settlement Status",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/settlements/{{settlementId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"paid\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Settlements by Group",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/settlements/group/{{groupId}}"
+          }
+        },
+        {
+          "name": "Calculate Settlements (Auto)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/settlements/group/{{groupId}}/calculate"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Groups",
+      "item": [
+        {
+          "name": "List Groups",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/groups"
+          }
+        },
+        {
+          "name": "Get Group by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/groups/{{groupId}}"
+          }
+        },
+        {
+          "name": "Get Group Members",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/groups/{{groupId}}/members"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "List Users",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users"
+          }
+        },
+        {
+          "name": "Get User by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users/{{userId1}}"
+          }
+        }
+      ]
+    }
+  ]
+}
