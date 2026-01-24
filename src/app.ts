@@ -5,7 +5,7 @@ import { healthRoutes } from './modules/health/health.routes.js'
 import { webhookRoutes } from './modules/webhook/webhook.routes.js'
 import { authRoutes } from './modules/auth/auth.routes.js'
 import { userRoutes } from './modules/user/user.routes.js'
-import { dashboardRoutes } from './modules/dashboard/dashboard.routes.js'
+import { adminRoutes } from './modules/admin/admin.routes.js'
 import { groupRoutes } from './modules/group/group.routes.js'
 import { expenseRoutes } from './modules/expense/expense.routes.js'
 import { settlementRoutes } from './modules/settlement/settlement.routes.js'
@@ -40,7 +40,7 @@ export async function buildApp() {
   await app.register(webhookRoutes, { prefix: '/webhook' })
   await app.register(authRoutes, { prefix: '/auth' })
   await app.register(userRoutes, { prefix: '/users' })
-  await app.register(dashboardRoutes, { prefix: '/dashboard' })
+  await app.register(adminRoutes, { prefix: '/admin' })
   await app.register(groupRoutes, { prefix: '/groups' })
   await app.register(expenseRoutes, { prefix: '/expenses' })
   await app.register(settlementRoutes, { prefix: '/settlements' })
