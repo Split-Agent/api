@@ -8,6 +8,8 @@ import {
 } from './agent/schema.types.js';
 import { userRepository } from '../modules/user/user.repository.js';
 import { groupRepository } from '../modules/group/group.repository.js';
+import { expenseRepository } from '../modules/expense/expense.repository.js';
+import { settlementRepository } from '../modules/settlement/settlement.repository.js';
 import { SaveMessageUseCase } from '../modules/message/use-cases/save-message/save-message.use-case.js';
 import { pendingTransactionStore } from './memory/pending-transaction.store.js';
 import { onboardingService } from '../services/onboarding.service.js';
@@ -221,6 +223,177 @@ export class MessageService {
     // If they initiated onboarding just now (userNeedsOnboarding=true), we skip this
     // If they were scanned (userNeedsOnboarding=false per logic above), we process this
     if (groupId && userId && textContent && !userNeedsOnboarding) {
+      if (textContent.startsWith('/balance')) {
+        console.log(
+          `[MessageService] Processing /balance command for group ${groupId}`,
+        );
+        try {
+          // 1. Fetch expenses for itemized list
+          const expenses = await expenseRepository.findByGroup(groupId);
+
+          if (expenses.length === 0) {
+            return {
+              provider: message.provider,
+              chatId: message.chat.id,
+              text: 'No expenses found for this group.',
+            };
+          }
+
+          // 2. Fetch group balance summary
+          const balances = await expenseRepository.getGroupBalance(groupId);
+
+          // 3. Format helper
+          const formatCurrency = (amountCents: number) => {
+            const amount = amountCents / 100;
+            return amount.toLocaleString('en-US', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            });
+          };
+
+          const lines = ['📊 *Group Expenses Report*', ''];
+
+          // --- Itemized List ---
+          const expensesByUser = new Map<
+            string,
+            { name: string; total: number; items: typeof expenses }
+          >();
+
+          for (const expense of expenses) {
+            const payerName = expense.paid_by?.name || 'Unknown';
+            const userId = expense.paid_by_user_id;
+
+            if (!expensesByUser.has(userId)) {
+              expensesByUser.set(userId, {
+                name: payerName,
+                total: 0,
+                items: [],
+              });
+            }
+
+            const userGroup = expensesByUser.get(userId)!;
+            userGroup.total += expense.amount_cents;
+            userGroup.items.push(expense);
+          }
+
+          for (const [_, group] of expensesByUser) {
+            lines.push(
+              `👤 *${group.name}* (Total: ${formatCurrency(group.total)})`,
+            );
+            for (const item of group.items) {
+              lines.push(
+                `• ${item.description}: ${formatCurrency(item.amount_cents)}`,
+              );
+            }
+            lines.push('');
+          }
+
+          // --- Balance Summary ---
+          if (balances.length > 0) {
+            lines.push('⚖️ *Final Balances*', '');
+
+            for (const balance of balances) {
+              const { user_name, balance_cents } = balance;
+              const amountFormatted = formatCurrency(Math.abs(balance_cents));
+
+              if (balance_cents > 0) {
+                // Positive balance = To Receive
+                lines.push(`🟢 *${user_name}* receives ${amountFormatted}`);
+              } else if (balance_cents < 0) {
+                // Negative balance = To Pay
+                lines.push(`🔴 *${user_name}* owes ${amountFormatted}`);
+              } else {
+                lines.push(`⚪ *${user_name}* is settled`);
+              }
+            }
+          }
+
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: lines.join('\n'),
+          };
+        } catch (error) {
+          console.error('Error processing /balance:', error);
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: 'Error retrieving balance.',
+          };
+        }
+      }
+
+      if (textContent.startsWith('/pay')) {
+        console.log(
+          `[MessageService] Processing /pay command for group ${groupId}`,
+        );
+        try {
+          // 1. Delete existing pending settlements (recalculate fresh)
+          await settlementRepository.deletePendingByGroup(groupId);
+
+          // 2. Calculate simplified debts
+          const suggestedSettlements =
+            await settlementRepository.calculateForGroup(groupId);
+
+          if (suggestedSettlements.length === 0) {
+            return {
+              provider: message.provider,
+              chatId: message.chat.id,
+              text: 'No payments needed! Everyone is settled. ✅',
+            };
+          }
+
+          // 3. Save new pending settlements
+          // We need to add 'status: pending' to the DTOs
+          const settlementsToCreate = suggestedSettlements.map((s) => ({
+            ...s,
+            status: 'pending' as const,
+          }));
+
+          await settlementRepository.createMultiple(settlementsToCreate);
+
+          // 4. Fetch created settlements with user names for display
+          const savedSettlements =
+            await settlementRepository.findByGroup(groupId);
+          const pendingSettlements = savedSettlements.filter(
+            (s) => s.status === 'pending',
+          );
+
+          const lines = ['💸 *Transfers to Settle Up*', ''];
+
+          const formatCurrency = (amountCents: number) => {
+            const amount = amountCents / 100;
+            return amount.toLocaleString('en-US', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            });
+          };
+
+          for (const settlement of pendingSettlements) {
+            const from = settlement.from_user?.name || 'Unknown';
+            const to = settlement.to_user?.name || 'Unknown';
+            const amount = formatCurrency(settlement.amount_cents);
+
+            lines.push(`➡️ *${from}* pays *${to}*: ${amount}`);
+          }
+
+          lines.push('', 'Make these transfers to settle the group debts.');
+
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: lines.join('\n'),
+          };
+        } catch (error) {
+          console.error('Error processing /pay:', error);
+          return {
+            provider: message.provider,
+            chatId: message.chat.id,
+            text: 'Error calculating payments.',
+          };
+        }
+      }
+
       const handled = await onboardingService.processUserMessage(
         groupId,
         message.chat.id,
