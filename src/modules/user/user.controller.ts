@@ -12,8 +12,4 @@ export class UserController {
   async update(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     return { message: 'update', id: request.params.id }
   }
-
-  async remove(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
-    return { message: 'remove', id: request.params.id }
-  }
 }

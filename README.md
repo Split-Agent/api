@@ -49,7 +49,6 @@ Server runs at `http://localhost:3000`
 | GET | `/users` | List users |
 | GET | `/users/:id` | Get user by id |
 | PUT | `/users/:id` | Update user |
-| DELETE | `/users/:id` | Delete user |
 | GET | `/dashboard/summary` | Dashboard summary |
 | GET | `/dashboard/stats` | Dashboard stats |
 

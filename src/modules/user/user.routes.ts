@@ -7,5 +7,4 @@ export async function userRoutes(app: FastifyInstance) {
   app.get('/', controller.findAll.bind(controller))
   app.get('/:id', controller.findOne.bind(controller))
   app.put('/:id', controller.update.bind(controller))
-  app.delete('/:id', controller.remove.bind(controller))
 }

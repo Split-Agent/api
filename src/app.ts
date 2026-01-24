@@ -6,6 +6,7 @@ import { webhookRoutes } from './modules/webhook/webhook.routes.js'
 import { authRoutes } from './modules/auth/auth.routes.js'
 import { userRoutes } from './modules/user/user.routes.js'
 import { dashboardRoutes } from './modules/dashboard/dashboard.routes.js'
+import { groupRoutes } from './modules/group/group.routes.js'
 
 // Register adapters
 import './modules/telegram/telegram.adapter.js'
@@ -38,6 +39,7 @@ export async function buildApp() {
   await app.register(authRoutes, { prefix: '/auth' })
   await app.register(userRoutes, { prefix: '/users' })
   await app.register(dashboardRoutes, { prefix: '/dashboard' })
+  await app.register(groupRoutes, { prefix: '/groups' })
 
   return app
 }
