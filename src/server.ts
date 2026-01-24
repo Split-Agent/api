@@ -1,95 +1,213 @@
-import 'dotenv/config'
-import { buildApp } from './app.js'
-import { telegramPolling } from './services/telegram-polling.service.js'
-import { parseMessage } from './core/adapters.js'
-import { messageService } from './core/message.service.js'
-import { 
-  sendMessage, 
-  sendMessageWithButtons, 
-  answerCallbackQuery, 
+import 'dotenv/config';
+import { buildApp } from './app.js';
+import { telegramPolling } from './services/telegram-polling.service.js';
+import { parseMessage } from './core/adapters.js';
+import { messageService } from './core/message.service.js';
+import {
+  sendMessage,
+  sendMessageWithButtons,
+  answerCallbackQuery,
   editMessageText,
-  editMessageWithButtons
-} from './modules/telegram/telegram.api.js'
-import { parseCallbackQuery } from './modules/telegram/telegram.adapter.js'
-import { pendingTransactionStore } from './core/memory/pending-transaction.store.js'
-import { expenseRepository } from './modules/expense/expense.repository.js'
-import { settlementRepository } from './modules/settlement/settlement.repository.js'
-import { groupRepository } from './modules/group/group.repository.js'
+  editMessageWithButtons,
+} from './modules/telegram/telegram.api.js';
+import { parseCallbackQuery } from './modules/telegram/telegram.adapter.js';
+import { pendingTransactionStore } from './core/memory/pending-transaction.store.js';
+import { expenseRepository } from './modules/expense/expense.repository.js';
+import { settlementRepository } from './modules/settlement/settlement.repository.js';
+import { groupRepository } from './modules/group/group.repository.js';
+import { onboardingService } from './services/onboarding.service.js';
+
+/**
+ * Handle onboarding callback queries (email/pix confirmation buttons)
+ */
+async function handleOnboardingCallback(callbackQuery: {
+  id: string;
+  chatId: string;
+  messageId: number;
+  userId: string;
+  data: string;
+}): Promise<boolean> {
+  const { id, chatId, messageId, data } = callbackQuery;
+  const parts = data.split(':');
+
+  console.log(`[Onboarding Callback] Received callback data: ${data}`);
+
+  // Check if this is an onboarding callback
+  // Support both full names (legacy/logging) and short codes (production)
+  const onboardingCodes = {
+    email_confirm: 'ec',
+    ec: 'ec',
+    email_cancel: 'ex',
+    ex: 'ex',
+    pix_confirm: 'pc',
+    pc: 'pc',
+    pix_cancel: 'px',
+    px: 'px',
+  };
+
+  const actionCode = parts[0] as keyof typeof onboardingCodes;
+  if (!onboardingCodes[actionCode]) {
+    console.log(`[Onboarding Callback] Not an onboarding callback, skipping`);
+    return false;
+  }
+
+  // Handle both 3-part (old) and 2-part (new short) formats
+  // Old: email_confirm:{pendingId}:{userId}
+  // New: ec:{userId}
+  const dbUserId = parts.length === 3 ? parts[2] : parts[1];
+  const normalizedAction = onboardingCodes[actionCode];
+
+  console.log(
+    `[Onboarding Callback] Action: ${actionCode} -> ${normalizedAction}, DB User ID: ${dbUserId}`,
+  );
+
+  // Acknowledge the button press immediately
+  await answerCallbackQuery(id);
+
+  // Find the group by chatId
+  const group = await groupRepository.findByProvider('telegram', chatId);
+  if (!group) {
+    console.log(`[Onboarding Callback] No group found for chat ${chatId}`);
+    return true;
+  }
+
+  const groupId = group.id;
+  console.log(`[Onboarding Callback] Found group: ${groupId}`);
+
+  switch (normalizedAction) {
+    case 'ec':
+      console.log(
+        `[Onboarding Callback] Confirming email for user ${dbUserId}`,
+      );
+      await onboardingService.confirmEmail(
+        groupId,
+        chatId,
+        dbUserId,
+        messageId,
+      );
+      break;
+    case 'ex':
+      console.log(
+        `[Onboarding Callback] Cancelling email for user ${dbUserId}`,
+      );
+      await onboardingService.cancelEmail(groupId, chatId, dbUserId, messageId);
+      break;
+    case 'pc':
+      console.log(`[Onboarding Callback] Confirming PIX for user ${dbUserId}`);
+      await onboardingService.confirmPixKey(
+        groupId,
+        chatId,
+        dbUserId,
+        messageId,
+      );
+      break;
+    case 'px':
+      console.log(`[Onboarding Callback] Cancelling PIX for user ${dbUserId}`);
+      await onboardingService.cancelPixKey(
+        groupId,
+        chatId,
+        dbUserId,
+        messageId,
+      );
+      break;
+  }
+
+  return true;
+}
 
 /**
  * Handle callback queries (button presses) for transaction confirmation
  */
 async function handleCallbackQuery(update: unknown): Promise<boolean> {
-  const callbackQuery = parseCallbackQuery(update)
-  if (!callbackQuery) return false
+  const callbackQuery = parseCallbackQuery(update);
+  if (!callbackQuery) return false;
 
-  const { id, chatId, messageId, data } = callbackQuery
-  const [action, pendingId] = data.split(':')
+  const { id, chatId, messageId, data } = callbackQuery;
+
+  // First, check if this is an onboarding callback
+  const wasOnboarding = await handleOnboardingCallback(callbackQuery);
+  if (wasOnboarding) return true;
+
+  // Otherwise, handle transaction confirmation
+  const [action, pendingId] = data.split(':');
 
   // Acknowledge the button press immediately
-  await answerCallbackQuery(id)
+  await answerCallbackQuery(id);
 
-  const pending = pendingTransactionStore.get(pendingId)
-  
+  const pending = pendingTransactionStore.get(pendingId);
+
   if (!pending) {
     // Transaction expired or already processed
-    await editMessageText(chatId, messageId, '⚠️ This transaction has expired or was already processed.')
-    return true
+    await editMessageText(
+      chatId,
+      messageId,
+      '⚠️ This transaction has expired or was already processed.',
+    );
+    return true;
   }
 
   if (action === 'confirm') {
     // Remove from pending store
-    pendingTransactionStore.remove(pendingId)
-    
-    const { transaction, groupId, userId, recipientUserId, recipientName } = pending
-    
+    pendingTransactionStore.remove(pendingId);
+
+    const { transaction, groupId, userId, recipientUserId, recipientName } =
+      pending;
+
     // Check if this is a payment (has recipientUserId)
     if (recipientUserId && groupId && userId && transaction.amount !== null) {
       // Save as settlement (payment to another user)
       try {
-        const amountCents = Math.round(transaction.amount * 100)
+        const amountCents = Math.round(transaction.amount * 100);
         await settlementRepository.create({
           group_id: groupId,
           from_user_id: userId,
           to_user_id: recipientUserId,
           amount_cents: amountCents,
-          status: 'paid'
-        })
-        
+          status: 'paid',
+        });
+
         const successMessage = [
           '✅ *Payment recorded!*',
           '',
           `• To: ${recipientName}`,
           `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
           '',
-          '💾 _Saved to group settlements_'
-        ].join('\n')
-        
-        await editMessageText(chatId, messageId, successMessage)
-        console.log(`[Telegram] Payment saved: ${transaction.amount} ${transaction.currency || ''} to ${recipientName}`)
+          '💾 _Saved to group settlements_',
+        ].join('\n');
+
+        await editMessageText(chatId, messageId, successMessage);
+        console.log(
+          `[Telegram] Payment saved: ${transaction.amount} ${transaction.currency || ''} to ${recipientName}`,
+        );
       } catch (error) {
-        console.error('[Telegram] Failed to save payment:', error)
-        await editMessageText(chatId, messageId, '❌ Failed to save payment. Please try again.')
+        console.error('[Telegram] Failed to save payment:', error);
+        await editMessageText(
+          chatId,
+          messageId,
+          '❌ Failed to save payment. Please try again.',
+        );
       }
     } else {
       // Save as expense (regular transaction)
-      let savedExpense = false
+      let savedExpense = false;
       if (groupId && userId && transaction.amount !== null) {
         try {
-          const amountCents = Math.round(transaction.amount * 100)
+          const amountCents = Math.round(transaction.amount * 100);
           await expenseRepository.create({
             group_id: groupId,
             paid_by_user_id: userId,
             description: transaction.item_description || 'Expense',
-            amount_cents: amountCents
-          })
-          savedExpense = true
-          console.log(`[Telegram] Expense saved: ${transaction.item_description} - ${transaction.amount} ${transaction.currency || ''}`)
+            amount_cents: amountCents,
+          });
+          savedExpense = true;
+          console.log(
+            `[Telegram] Expense saved: ${transaction.item_description} - ${transaction.amount} ${transaction.currency || ''}`,
+          );
         } catch (error) {
-          console.error('[Telegram] Failed to save expense:', error)
+          console.error('[Telegram] Failed to save expense:', error);
         }
       }
-      
+
       // Format success message with transaction details
       const successMessage = [
         '✅ *Expense confirmed!*',
@@ -97,201 +215,239 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
         `• Item: ${transaction.item_description || 'N/A'}`,
         `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
         `• Category: ${transaction.category || 'N/A'}`,
-        ...(savedExpense ? ['', '💾 _Saved to group expenses_'] : [])
-      ].join('\n')
-      
-      await editMessageText(chatId, messageId, successMessage)
-      console.log(`[Telegram] Expense ${pendingId} confirmed`)
+        ...(savedExpense ? ['', '💾 _Saved to group expenses_'] : []),
+      ].join('\n');
+
+      await editMessageText(chatId, messageId, successMessage);
+      console.log(`[Telegram] Expense ${pendingId} confirmed`);
     }
-    
   } else if (action === 'confirm_expense') {
     // Handle ambiguous transaction confirmed as expense
-    pendingTransactionStore.remove(pendingId)
-    
-    const { transaction, groupId, userId } = pending
-    
-    let savedExpense = false
+    pendingTransactionStore.remove(pendingId);
+
+    const { transaction, groupId, userId } = pending;
+
+    let savedExpense = false;
     if (groupId && userId && transaction.amount !== null) {
       try {
-        const amountCents = Math.round(transaction.amount * 100)
+        const amountCents = Math.round(transaction.amount * 100);
         await expenseRepository.create({
           group_id: groupId,
           paid_by_user_id: userId,
-          description: transaction.item_description || transaction.recipient_name || 'Expense',
-          amount_cents: amountCents
-        })
-        savedExpense = true
-        console.log(`[Telegram] Ambiguous transaction saved as expense: ${transaction.amount} ${transaction.currency || ''}`)
+          description:
+            transaction.item_description ||
+            transaction.recipient_name ||
+            'Expense',
+          amount_cents: amountCents,
+        });
+        savedExpense = true;
+        console.log(
+          `[Telegram] Ambiguous transaction saved as expense: ${transaction.amount} ${transaction.currency || ''}`,
+        );
       } catch (error) {
-        console.error('[Telegram] Failed to save expense:', error)
+        console.error('[Telegram] Failed to save expense:', error);
       }
     }
-    
+
     const successMessage = [
       '🧾 *Expense confirmed!*',
       '',
       `• Item: ${transaction.item_description || transaction.recipient_name || 'Expense'}`,
       `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
       ...(transaction.category ? [`• Category: ${transaction.category}`] : []),
-      ...(savedExpense ? ['', '💾 _Saved to group expenses_'] : [])
-    ].join('\n')
-    
-    await editMessageText(chatId, messageId, successMessage)
-    
+      ...(savedExpense ? ['', '💾 _Saved to group expenses_'] : []),
+    ].join('\n');
+
+    await editMessageText(chatId, messageId, successMessage);
   } else if (action === 'confirm_settlement') {
     // Handle ambiguous transaction confirmed as settlement
     // Show list of group members to select the recipient
-    const { transaction, groupId, userId, originalRecipientName } = pending
-    
+    const { transaction, groupId, userId, originalRecipientName } = pending;
+
     if (!groupId) {
-      pendingTransactionStore.remove(pendingId)
-      await editMessageText(chatId, messageId, '❌ Settlements can only be recorded in group chats.')
-      return true
+      pendingTransactionStore.remove(pendingId);
+      await editMessageText(
+        chatId,
+        messageId,
+        '❌ Settlements can only be recorded in group chats.',
+      );
+      return true;
     }
-    
+
     // Get all group members
-    const members = await groupRepository.getMembers(groupId)
-    
+    const members = await groupRepository.getMembers(groupId);
+
     // Filter out the current user (can't pay yourself)
-    const otherMembers = members.filter(m => m.userId !== userId)
-    
+    const otherMembers = members.filter((m) => m.userId !== userId);
+
     if (otherMembers.length === 0) {
-      pendingTransactionStore.remove(pendingId)
-      await editMessageText(chatId, messageId, '❌ No other members found in this group. Ask others to send a message first.')
-      return true
+      pendingTransactionStore.remove(pendingId);
+      await editMessageText(
+        chatId,
+        messageId,
+        '❌ No other members found in this group. Ask others to send a message first.',
+      );
+      return true;
     }
-    
+
     // Create buttons for each member (max 2 per row for better display)
-    const memberButtons: Array<Array<{ text: string; callback_data: string }>> = []
+    const memberButtons: Array<Array<{ text: string; callback_data: string }>> =
+      [];
     for (let i = 0; i < otherMembers.length; i += 2) {
-      const row: Array<{ text: string; callback_data: string }> = []
-      row.push({ 
-        text: otherMembers[i].userName, 
-        callback_data: `select_recipient:${pendingId}:${otherMembers[i].userId}` 
-      })
+      const row: Array<{ text: string; callback_data: string }> = [];
+      row.push({
+        text: otherMembers[i].userName,
+        callback_data: `select_recipient:${pendingId}:${otherMembers[i].userId}`,
+      });
       if (otherMembers[i + 1]) {
-        row.push({ 
-          text: otherMembers[i + 1].userName, 
-          callback_data: `select_recipient:${pendingId}:${otherMembers[i + 1].userId}` 
-        })
+        row.push({
+          text: otherMembers[i + 1].userName,
+          callback_data: `select_recipient:${pendingId}:${otherMembers[i + 1].userId}`,
+        });
       }
-      memberButtons.push(row)
+      memberButtons.push(row);
     }
     // Add cancel button
-    memberButtons.push([{ text: '❌ Cancel', callback_data: `cancel:${pendingId}` }])
-    
+    memberButtons.push([
+      { text: '❌ Cancel', callback_data: `cancel:${pendingId}` },
+    ]);
+
     const selectMessage = [
       '🤝 *Select who you paid:*',
       '',
       `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
-      ...(originalRecipientName ? [`• Originally mentioned: "${originalRecipientName}"`] : []),
+      ...(originalRecipientName
+        ? [`• Originally mentioned: "${originalRecipientName}"`]
+        : []),
       '',
-      'Choose the recipient from the list below:'
-    ].join('\n')
-    
-    await editMessageWithButtons(chatId, messageId, selectMessage, memberButtons)
-    console.log(`[Telegram] Showing ${otherMembers.length} group members for settlement selection`)
-    
+      'Choose the recipient from the list below:',
+    ].join('\n');
+
+    await editMessageWithButtons(
+      chatId,
+      messageId,
+      selectMessage,
+      memberButtons,
+    );
+    console.log(
+      `[Telegram] Showing ${otherMembers.length} group members for settlement selection`,
+    );
   } else if (action === 'select_recipient') {
     // Handle recipient selection for settlement
-    const recipientUserId = data.split(':')[2]
-    
+    const recipientUserId = data.split(':')[2];
+
     if (!recipientUserId) {
-      await editMessageText(chatId, messageId, '❌ Invalid recipient selection.')
-      return true
+      await editMessageText(chatId, messageId, '❌ Invalid recipient selection.');
+      return true;
     }
-    
-    pendingTransactionStore.remove(pendingId)
-    
-    const { transaction, groupId, userId } = pending
-    
+
+    pendingTransactionStore.remove(pendingId);
+
+    const { transaction, groupId, userId } = pending;
+
     if (!groupId || !userId || transaction.amount === null) {
-      await editMessageText(chatId, messageId, '❌ Missing required data for settlement.')
-      return true
+      await editMessageText(
+        chatId,
+        messageId,
+        '❌ Missing required data for settlement.',
+      );
+      return true;
     }
-    
+
     // Get recipient name for confirmation message
-    const members = await groupRepository.getMembers(groupId)
-    const recipient = members.find(m => m.userId === recipientUserId)
-    const recipientName = recipient?.userName || 'Unknown'
-    
+    const members = await groupRepository.getMembers(groupId);
+    const recipient = members.find((m) => m.userId === recipientUserId);
+    const recipientName = recipient?.userName || 'Unknown';
+
     try {
-      const amountCents = Math.round(transaction.amount * 100)
+      const amountCents = Math.round(transaction.amount * 100);
       await settlementRepository.create({
         group_id: groupId,
         from_user_id: userId,
         to_user_id: recipientUserId,
         amount_cents: amountCents,
-        status: 'paid'
-      })
-      
+        status: 'paid',
+      });
+
       const successMessage = [
         '✅ *Payment recorded!*',
         '',
         `• To: ${recipientName}`,
         `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
         '',
-        '💾 _Saved to group settlements_'
-      ].join('\n')
-      
-      await editMessageText(chatId, messageId, successMessage)
-      console.log(`[Telegram] Settlement saved: ${transaction.amount} ${transaction.currency || ''} to ${recipientName}`)
+        '💾 _Saved to group settlements_',
+      ].join('\n');
+
+      await editMessageText(chatId, messageId, successMessage);
+      console.log(
+        `[Telegram] Settlement saved: ${transaction.amount} ${transaction.currency || ''} to ${recipientName}`,
+      );
     } catch (error) {
-      console.error('[Telegram] Failed to save settlement:', error)
-      await editMessageText(chatId, messageId, '❌ Failed to save settlement. Please try again.')
+      console.error('[Telegram] Failed to save settlement:', error);
+      await editMessageText(
+        chatId,
+        messageId,
+        '❌ Failed to save settlement. Please try again.',
+      );
     }
-    
   } else if (action === 'cancel') {
     // Remove from pending store
-    pendingTransactionStore.remove(pendingId)
-    
-    await editMessageText(chatId, messageId, '❌ Transaction cancelled.')
-    console.log(`[Telegram] Transaction ${pendingId} cancelled`)
+    pendingTransactionStore.remove(pendingId);
+
+    await editMessageText(chatId, messageId, '❌ Transaction cancelled.');
+    console.log(`[Telegram] Transaction ${pendingId} cancelled`);
   }
 
-  return true
+  return true;
 }
 
 const start = async () => {
-  const app = await buildApp()
+  const app = await buildApp();
 
   // Start Telegram polling
   telegramPolling.onUpdate(async (update) => {
     try {
       // First, check if this is a callback query (button press)
-      const wasCallbackQuery = await handleCallbackQuery(update)
-      if (wasCallbackQuery) return
+      const wasCallbackQuery = await handleCallbackQuery(update);
+      if (wasCallbackQuery) return;
 
       // Otherwise, process as a regular message
-      const message = parseMessage('telegram', update)
-      if (!message) return
+      const message = parseMessage('telegram', update);
+      if (!message) return;
 
-      const response = await messageService.handle(message)
+      const response = await messageService.handle(message);
       if (response) {
         if (response.buttons && response.buttons.length > 0) {
           // Send message with inline keyboard buttons
-          const telegramButtons = response.buttons.map(row =>
-            row.map(btn => ({ text: btn.text, callback_data: btn.callbackData }))
-          )
-          await sendMessageWithButtons(response.chatId, response.text, telegramButtons)
+          const telegramButtons = response.buttons.map((row) =>
+            row.map((btn) => ({
+              text: btn.text,
+              callback_data: btn.callbackData,
+            })),
+          );
+          await sendMessageWithButtons(
+            response.chatId,
+            response.text,
+            telegramButtons,
+          );
         } else {
           // Send plain text message
-          await sendMessage(response.chatId, response.text)
+          await sendMessage(response.chatId, response.text);
         }
       }
     } catch (error) {
-      console.error('[Telegram] Error processing update:', error)
+      console.error('[Telegram] Error processing update:', error);
     }
-  })
+  });
 
-  telegramPolling.start()
+  telegramPolling.start();
 
   try {
-    await app.listen({ port: 3000, host: '0.0.0.0' })
+    await app.listen({ port: 3000, host: '0.0.0.0' });
   } catch (err) {
-    app.log.error(err)
-    process.exit(1)
+    app.log.error(err);
+    process.exit(1);
   }
-}
+};
 
-start()
+start();
