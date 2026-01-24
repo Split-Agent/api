@@ -8,4 +8,5 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/dashboard/summary', controller.summary.bind(controller))
   app.get('/dashboard/stats', controller.stats.bind(controller))
   app.get('/dashboard/groups', controller.getGroups.bind(controller))
+  app.get('/transactions', controller.getTransactions.bind(controller))
 }

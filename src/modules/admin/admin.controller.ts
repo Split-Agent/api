@@ -31,4 +31,14 @@ export class AdminController {
       return reply.status(500).send({ error: 'Failed to fetch groups list' })
     }
   }
+
+  async getTransactions(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const expenses = await adminRepository.getAllExpenses()
+      return reply.send(expenses)
+    } catch (error) {
+      console.error('Error in admin getTransactions:', error)
+      return reply.status(500).send({ error: 'Failed to fetch transactions' })
+    }
+  }
 }
