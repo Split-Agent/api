@@ -78,6 +78,17 @@ export class UserRepository {
     return user;
   }
 
+  async findByEmail(email: string): Promise<User | null> {
+    const { data, error } = await supabase
+      .from('users')
+      .select()
+      .eq('email', email)
+      .single();
+
+    if (error) return null;
+    return data;
+  }
+
   async findById(id: string): Promise<User | null> {
     const { data, error } = await supabase
       .from('users')

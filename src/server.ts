@@ -203,6 +203,19 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
           console.log(
             `[Telegram] Expense saved: ${transaction.item_description} - ${transaction.amount} ${transaction.currency || ''}`,
           );
+
+          // Reply to email if source is email and expense was saved
+          if (pending.source === 'email' && pending.emailReplyTo) {
+            import('./services/email-processor.service.js').then(
+              ({ emailProcessorService }) => {
+                emailProcessorService.replyToEmail(
+                  pending.emailReplyTo!,
+                  pending.emailSubject || 'Expense Update',
+                  `✅ Expense confirmed!\n\nItem: ${transaction.item_description}\nAmount: ${transaction.amount} ${transaction.currency || ''}\n\nRecorded in group.`,
+                );
+              },
+            );
+          }
         } catch (error) {
           console.error('[Telegram] Failed to save expense:', error);
         }
@@ -220,19 +233,6 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
 
       await editMessageText(chatId, messageId, successMessage);
       console.log(`[Telegram] Expense ${pendingId} confirmed`);
-
-      // Reply to email if source is email
-      if (pending.source === 'email' && pending.emailReplyTo) {
-        import('./services/email-processor.service.js').then(
-          ({ emailProcessorService }) => {
-            emailProcessorService.replyToEmail(
-              pending.emailReplyTo!,
-              pending.emailSubject || 'Expense Update',
-              `✅ Expense confirmed!\n\nItem: ${transaction.item_description}\nAmount: ${transaction.amount} ${transaction.currency || ''}\n\nRecorded in group.`,
-            );
-          },
-        );
-      }
     }
   } else if (action === 'confirm_expense') {
     // Handle ambiguous transaction confirmed as expense
