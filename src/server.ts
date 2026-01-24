@@ -11,6 +11,7 @@ import {
 } from './modules/telegram/telegram.api.js'
 import { parseCallbackQuery } from './modules/telegram/telegram.adapter.js'
 import { pendingTransactionStore } from './core/memory/pending-transaction.store.js'
+import { expenseRepository } from './modules/expense/expense.repository.js'
 
 /**
  * Handle callback queries (button presses) for transaction confirmation
@@ -37,21 +38,38 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
     // Remove from pending store
     pendingTransactionStore.remove(pendingId)
     
+    const { transaction, groupId, userId } = pending
+    
+    // Save as expense if this is a group transaction
+    let savedExpense = false
+    if (groupId && userId && transaction.amount !== null) {
+      try {
+        const amountCents = Math.round(transaction.amount * 100)
+        await expenseRepository.create({
+          group_id: groupId,
+          paid_by_user_id: userId,
+          description: transaction.item_description || 'Expense',
+          amount_cents: amountCents
+        })
+        savedExpense = true
+        console.log(`[Telegram] Expense saved: ${transaction.item_description} - ${transaction.amount} ${transaction.currency || ''}`)
+      } catch (error) {
+        console.error('[Telegram] Failed to save expense:', error)
+      }
+    }
+    
     // Format success message with transaction details
-    const { transaction } = pending
     const successMessage = [
       '✅ *Transaction confirmed!*',
       '',
       `• Item: ${transaction.item_description || 'N/A'}`,
       `• Amount: ${transaction.amount} ${transaction.currency || ''}`,
-      `• Category: ${transaction.category || 'N/A'}`
+      `• Category: ${transaction.category || 'N/A'}`,
+      ...(savedExpense ? ['', '💾 _Saved to group expenses_'] : [])
     ].join('\n')
     
     await editMessageText(chatId, messageId, successMessage)
     console.log(`[Telegram] Transaction ${pendingId} confirmed`)
-    
-    // TODO: Save to database here if needed
-    // await saveTransactionToDatabase(pending)
     
   } else if (action === 'cancel') {
     // Remove from pending store
