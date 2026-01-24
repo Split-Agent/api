@@ -78,20 +78,26 @@ export class MessageService {
         // Add user as member of the group
         await groupRepository.addMember(group.id, user.id);
 
+        // Check if user is ALREADY being onboarded BEFORE we scan or update
+        // This is critical to avoid double-processing if scan adds them
+        const wasAlreadyInOnboarding = onboardingService.isUserInOnboarding(
+          group.id,
+          user.id,
+        );
+
         if (groupId) {
           // Always scan for other members who might be missing info
-          // This ensures that even if I am onboarded, we check if others need to be.
-          await onboardingService.scanGroupMembers(groupId, message.chat.id);
+          // Pass the current user.id to EXCLUDE them from being added via scan
+          // (They will be handled by the explicit block below)
+          await onboardingService.scanGroupMembers(
+            groupId,
+            message.chat.id,
+            user.id,
+          );
         }
 
         // Start onboarding flow for this user if they need it
         if (!userHasEmail || !userHasPixKey) {
-          // Check if user is already being onboarded (e.g. from a group scan)
-          const alreadyInOnboarding = onboardingService.isUserInOnboarding(
-            group.id,
-            user.id,
-          );
-
           userNeedsOnboarding = true;
 
           await onboardingService.addUserToOnboarding(
@@ -107,11 +113,11 @@ export class MessageService {
             },
           );
 
-          // If they were ALREADY in onboarding, then this message is likely a reply to a question
-          // So we should NOT mark them as "needing onboarding" for the purpose of skipping processing below
-          if (alreadyInOnboarding) {
+          // If they were already in onboarding before this message,
+          // then this message is likely a reply to a question
+          if (wasAlreadyInOnboarding) {
             console.log(
-              `[${message.provider}] User ${user.name} is already in onboarding, processing message as potential reply`,
+              `[${message.provider}] User ${user.name} was already in onboarding, processing message as potential reply`,
             );
             userNeedsOnboarding = false;
           }
