@@ -288,14 +288,36 @@ export async function editMessageWithButtons(
   const token = getBotToken()
   const url = `${TELEGRAM_API_BASE}/bot${token}/editMessageText`
 
-  await fetch(url, {
+  const body = {
+    chat_id: chatId,
+    message_id: messageId,
+    text,
+    reply_markup: { inline_keyboard: buttons }
+  }
+
+  console.log(
+    '[Telegram API] Editing message with buttons:',
+    JSON.stringify(body, null, 2),
+  )
+
+  const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: chatId,
-      message_id: messageId,
-      text,
-      reply_markup: { inline_keyboard: buttons }
-    })
+    body: JSON.stringify(body)
   })
+
+  const data = (await response.json()) as SendMessageResponse & {
+    ok: boolean;
+    description?: string;
+  };
+
+  if (!data.ok) {
+    console.error(
+      '[Telegram API] Failed to edit message with buttons:',
+      data.description,
+    );
+    throw new Error(`Telegram API error: ${data.description}`);
+  }
+
+  console.log('[Telegram API] Message edited successfully');
 }

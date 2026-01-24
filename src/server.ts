@@ -290,19 +290,27 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
       return true;
     }
 
-    // Create buttons for each member (max 2 per row for better display)
+    // Store recipient options in pending transaction for index-based lookup
+    // This keeps callback_data under Telegram's 64-byte limit
+    pending.recipientOptions = otherMembers.map((m) => ({
+      userId: m.userId,
+      userName: m.userName,
+    }));
+
+    // Create buttons for each member using index (max 2 per row for better display)
+    // Using short prefix 'sr' instead of 'select_recipient' to save bytes
     const memberButtons: Array<Array<{ text: string; callback_data: string }>> =
       [];
     for (let i = 0; i < otherMembers.length; i += 2) {
       const row: Array<{ text: string; callback_data: string }> = [];
       row.push({
         text: otherMembers[i].userName,
-        callback_data: `select_recipient:${pendingId}:${otherMembers[i].userId}`,
+        callback_data: `sr:${pendingId}:${i}`,
       });
       if (otherMembers[i + 1]) {
         row.push({
           text: otherMembers[i + 1].userName,
-          callback_data: `select_recipient:${pendingId}:${otherMembers[i + 1].userId}`,
+          callback_data: `sr:${pendingId}:${i + 1}`,
         });
       }
       memberButtons.push(row);
@@ -332,18 +340,41 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
     console.log(
       `[Telegram] Showing ${otherMembers.length} group members for settlement selection`,
     );
-  } else if (action === 'select_recipient') {
+  } else if (action === 'select_recipient' || action === 'sr') {
     // Handle recipient selection for settlement
-    const recipientUserId = data.split(':')[2];
+    // Supports both 'sr' (short, index-based) and 'select_recipient' (legacy, userId-based)
+    const thirdPart = data.split(':')[2];
 
-    if (!recipientUserId) {
+    if (!thirdPart) {
       await editMessageText(chatId, messageId, '❌ Invalid recipient selection.');
       return true;
     }
 
-    pendingTransactionStore.remove(pendingId);
+    const { transaction, groupId, userId, recipientOptions } = pending;
 
-    const { transaction, groupId, userId } = pending;
+    // Determine recipientUserId and recipientName based on format
+    let recipientUserId: string;
+    let recipientName: string;
+
+    if (action === 'sr' && recipientOptions) {
+      // New index-based format: sr:pendingId:index
+      const index = parseInt(thirdPart, 10);
+      if (isNaN(index) || index < 0 || index >= recipientOptions.length) {
+        await editMessageText(chatId, messageId, '❌ Invalid recipient selection.');
+        return true;
+      }
+      recipientUserId = recipientOptions[index].userId;
+      recipientName = recipientOptions[index].userName;
+    } else {
+      // Legacy format: select_recipient:pendingId:userId
+      recipientUserId = thirdPart;
+      // Need to look up the name
+      const members = await groupRepository.getMembers(groupId!);
+      const recipient = members.find((m) => m.userId === recipientUserId);
+      recipientName = recipient?.userName || 'Unknown';
+    }
+
+    pendingTransactionStore.remove(pendingId);
 
     if (!groupId || !userId || transaction.amount === null) {
       await editMessageText(
@@ -353,11 +384,6 @@ async function handleCallbackQuery(update: unknown): Promise<boolean> {
       );
       return true;
     }
-
-    // Get recipient name for confirmation message
-    const members = await groupRepository.getMembers(groupId);
-    const recipient = members.find((m) => m.userId === recipientUserId);
-    const recipientName = recipient?.userName || 'Unknown';
 
     try {
       const amountCents = Math.round(transaction.amount * 100);

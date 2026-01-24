@@ -1,6 +1,11 @@
 import { randomUUID } from 'crypto'
 import { AgentResponse } from '../agent/schema.types.js'
 
+export interface RecipientOption {
+  userId: string
+  userName: string
+}
+
 export interface PendingTransaction {
   id: string
   chatId: string
@@ -18,6 +23,8 @@ export interface PendingTransaction {
   // Ambiguous state - when we can't determine if it's expense or settlement
   isAmbiguous?: boolean
   originalRecipientName?: string // The name that wasn't found in the group
+  // Recipient options for settlement selection (stored to use index-based callback_data)
+  recipientOptions?: RecipientOption[]
 }
 
 // TTL in milliseconds (default 5 minutes)
