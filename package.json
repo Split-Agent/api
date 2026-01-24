@@ -30,6 +30,7 @@
     "langchain": "^1.2.13",
     "luxon": "^3.7.2",
     "pdf-parse": "^2.4.5",
+    "pix-payload": "^1.0.4",
     "zod": "^4.3.6"
   },
   "devDependencies": {
