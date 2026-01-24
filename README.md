@@ -42,15 +42,33 @@ Server runs at `http://localhost:3000`
 |--------|------|-------------|
 | GET | `/` | Health check |
 | GET | `/docs` | API Documentation (Scalar) |
+| POST | `/webhook/:provider` | Receive webhooks (telegram, whatsapp, email) |
+
+## Architecture
+
+```
+POST /webhook/telegram  →  Telegram Adapter  →  MessageService
+POST /webhook/whatsapp  →  WhatsApp Adapter  →  MessageService
+POST /webhook/email     →  Email Adapter     →  MessageService
+```
+
+All providers use the same `MessageService` for business logic.
 
 ## Project Structure
 
 ```
 src/
-├── app.ts              # Fastify app setup
-├── server.ts           # Entry point
-├── modules/            # Feature modules
-│   └── health/         # Health check module
-└── shared/             # Shared utilities
-    └── general.ts      # General helpers
+├── app.ts
+├── server.ts
+├── core/
+│   ├── message.types.ts    # Common message interface
+│   ├── message.service.ts  # Business logic
+│   └── adapters.ts         # Adapter registry
+├── modules/
+│   ├── health/
+│   ├── webhook/            # Generic webhook handler
+│   └── telegram/
+│       └── telegram.adapter.ts
+└── shared/
+    └── general.ts
 ```
