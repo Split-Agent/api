@@ -44,9 +44,11 @@ class EmailProcessorService {
     );
 
     // 1. Extract group_id from recipient email
-    // Format: <group_id>@brorlandi.xyz
-    const recipient = recipients.find((toAddress) =>
-      toAddress.endsWith('@brorlandi.xyz'),
+    // Format: <group_id>@brorlandi.com (legacy <group_id>@brorlandi.xyz still accepted)
+    const recipient = recipients.find(
+      (toAddress) =>
+        toAddress.endsWith('@brorlandi.com') ||
+        toAddress.endsWith('@brorlandi.xyz'),
     );
 
     if (!recipient) {
@@ -280,7 +282,7 @@ ${emailHtml}`
         : `Re: ${originalSubject}`;
 
       await resend.emails.send({
-        from: 'SplitAgent <agent@brorlandi.xyz>',
+        from: 'SplitAgent <agent@brorlandi.com>',
         to,
         subject,
         text,

@@ -328,7 +328,7 @@ export class MessageService {
         console.log(
           `[MessageService] Processing /email command for group ${groupId}`,
         );
-        const email = `${groupId}@brorlandi.xyz`;
+        const email = `${groupId}@brorlandi.com`;
         const text = [
           '📧 *Inbound Email Address Powered by Resend*',
           '',
